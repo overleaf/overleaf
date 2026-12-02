@@ -104,6 +104,7 @@
     "@overleaf/settings": "workspace:*",
     "@overleaf/stream-utils": "workspace:*",
     "@overleaf/validation-tools": "workspace:*",
+    "@pdftron/webviewer": "12.3.0",
     "@phosphor-icons/react": "^2.1.7",
     "@phosphor-icons/webcomponents": "^2.1.5",
     "@slack/webhook": "^7.0.2",

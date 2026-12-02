@@ -7985,6 +7985,7 @@ __metadata:
     "@overleaf/settings": "workspace:*"
     "@overleaf/stream-utils": "workspace:*"
     "@overleaf/validation-tools": "workspace:*"
+    "@pdftron/webviewer": "npm:12.3.0"
     "@phosphor-icons/react": "npm:^2.1.7"
     "@phosphor-icons/webcomponents": "npm:^2.1.5"
     "@pmmmwh/react-refresh-webpack-plugin": "npm:^0.6.2"
@@ -8594,6 +8595,13 @@ __metadata:
     tslib: "npm:^2.8.1"
     tsyringe: "npm:^4.10.0"
   checksum: 10c0/949231ca9daf84534bfe255f28a856df497302fed294d227c6a28e50f5cfb67ed1d91afe6db787b88294ce042295243dbcb44455fe2efa5ed07428a74392eec9
+  languageName: node
+  linkType: hard
+
+"@pdftron/webviewer@npm:12.3.0":
+  version: 12.3.0
+  resolution: "@pdftron/webviewer@npm:12.3.0"
+  checksum: 10c0/8e4e4c1670a7ed6d2f139ff4438c68d61c833078bbfddda180fc40a54aa0aef30c4c3a12f39becea83b78ef6921f6605c3346fb0fa2c92d7ed15d17c36202b63
   languageName: node
   linkType: hard
 

@@ -60,6 +60,7 @@ function getModuleDirectory(moduleName) {
 
 const mathjaxDir = getModuleDirectory('mathjax')
 const pdfjsDir = getModuleDirectory('pdfjs-dist')
+const apryseDir = getModuleDirectory('@pdftron/webviewer')
 const dictionariesDir = getModuleDirectory('@overleaf/dictionaries')
 const pyodideDir = getModuleDirectory('pyodide')
 const highlightJsDir = getModuleDirectory('highlight.js')
@@ -495,6 +496,18 @@ module.exports = {
           from: 'legacy/web/images',
           to: 'images/pdfjs-dist',
           context: pdfjsDir,
+        },
+        {
+          from: 'public',
+          to: 'js/libs/apryse',
+          context: apryseDir,
+          globOptions: {
+            ignore: [
+              '**/*.map',
+              '**/core/{legacyOffice,office,officeEditor,spreadsheetEditor,spellcheck}/**',
+              '**/core/pdf/full/**',
+            ],
+          },
         },
       ].filter(item => !!item),
     }),

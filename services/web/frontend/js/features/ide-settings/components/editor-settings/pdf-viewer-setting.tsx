@@ -19,6 +19,10 @@ export default function PDFViewerSetting() {
           value: 'native',
           label: t('browser'),
         },
+        {
+          value: 'apryse',
+          label: 'Apryse',
+        },
       ]}
       onChange={setPdfViewer}
       value={pdfViewer}
