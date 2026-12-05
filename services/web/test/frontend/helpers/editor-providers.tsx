@@ -106,6 +106,7 @@ export type EditorProvidersProps = {
   imageName?: string
   compiler?: ProjectCompiler
   png2pdf?: boolean
+  pdfDownloadFilename?: ProjectMetadata['pdfDownloadFilename']
   socket?: Socket
   isRestrictedTokenMember?: boolean
   scope?: Record<string, any>
@@ -188,6 +189,7 @@ export function EditorProviders({
   compiler = projectDefaults.compiler,
   // left unset by default so the "never chosen" path is the one under test
   png2pdf,
+  pdfDownloadFilename,
   socket = new SocketIOMock() as any as Socket,
   isRestrictedTokenMember = false,
   scope: defaultScope = {},
@@ -256,6 +258,7 @@ export function EditorProviders({
     imageName,
     compiler,
     png2pdf,
+    pdfDownloadFilename,
     members: [],
     invites: [],
     trackChangesState: {} as TrackChangesStateData,

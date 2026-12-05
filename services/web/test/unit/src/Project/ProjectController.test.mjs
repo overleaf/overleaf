@@ -656,6 +656,39 @@ describe('ProjectController', function () {
       })
     })
 
+    it('should update the pdf download filename', async function (ctx) {
+      await new Promise(resolve => {
+        ctx.EditorController.promises.setPdfDownloadFilename = sinon
+          .stub()
+          .resolves()
+        ctx.req.body = { pdfDownloadFilename: 'rootDocName' }
+        ctx.res.sendStatus = code => {
+          ctx.EditorController.promises.setPdfDownloadFilename
+            .calledWith(ctx.project_id, 'rootDocName')
+            .should.equal(true)
+          code.should.equal(204)
+          resolve()
+        }
+        ctx.ProjectController.updateProjectSettings(ctx.req, ctx.res)
+      })
+    })
+
+    it('should reject an unknown pdf download filename', async function (ctx) {
+      await new Promise(resolve => {
+        ctx.EditorController.promises.setPdfDownloadFilename = sinon
+          .stub()
+          .resolves()
+        ctx.req.body = { pdfDownloadFilename: 'somethingElse' }
+        ctx.ProjectController.updateProjectSettings(ctx.req, ctx.res, err => {
+          expect(err).to.exist
+          ctx.EditorController.promises.setPdfDownloadFilename.called.should.equal(
+            false
+          )
+          resolve()
+        })
+      })
+    })
+
     it('should reject a malformed mainBibliographyDocId', async function (ctx) {
       await new Promise(resolve => {
         ctx.req.body = { mainBibliographyDocId: 'not-an-object-id' }

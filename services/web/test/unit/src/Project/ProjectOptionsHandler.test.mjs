@@ -119,6 +119,24 @@ describe('ProjectOptionsHandler', function () {
     })
   })
 
+  describe('setting the pdfDownloadFilename', function () {
+    for (const value of ['projectName', 'rootDocName']) {
+      it(`should store ${value}`, async function (ctx) {
+        await ctx.handler.promises.setPdfDownloadFilename(projectId, value)
+        const args = ctx.projectModel.updateOne.args[0]
+        args[0]._id.should.equal(projectId)
+        args[1].pdfDownloadFilename.should.equal(value)
+      })
+    }
+
+    it('should reject an unknown value', async function (ctx) {
+      await expect(
+        ctx.handler.promises.setPdfDownloadFilename(projectId, 'something')
+      ).to.be.rejectedWith('invalid pdfDownloadFilename')
+      ctx.projectModel.updateOne.called.should.equal(false)
+    })
+  })
+
   describe('setting the spellCheckLanguage', function () {
     it('should perform and update on mongo', async function (ctx) {
       await ctx.handler.promises.setSpellCheckLanguage(projectId, 'fr')

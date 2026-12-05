@@ -48,6 +48,7 @@ import EditorTabsSetting from '../components/editor-settings/editor-tabs-setting
 import FloatingMenuSetting from '../components/editor-settings/floating-menu-setting'
 import useEventListener from '@/shared/hooks/use-event-listener'
 import OptimizeCompileSetting from '../components/compiler-settings/optimize-compile-setting'
+import PdfDownloadFilenameSetting from '../components/compiler-settings/pdf-download-filename-setting'
 
 const [referenceSearchSettingModule] = importOverleafModules(
   'referenceSearchSetting'
@@ -230,6 +231,10 @@ export const SettingsModalProvider: FC<React.PropsWithChildren> = ({
               {
                 key: 'optimizeCompiles',
                 component: <OptimizeCompileSetting />,
+              },
+              {
+                key: 'pdfDownloadFilename',
+                component: <PdfDownloadFilenameSetting />,
               },
             ],
           },

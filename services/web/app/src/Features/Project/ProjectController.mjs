@@ -104,6 +104,7 @@ const updateProjectSettingsSchema = z.object({
     compiler: z.string().optional(),
     imageName: z.string().optional(),
     png2pdf: z.boolean().optional(),
+    pdfDownloadFilename: z.enum(['projectName', 'rootDocName']).optional(),
     mainBibliographyDocId: zz.objectId().optional(),
     name: z.string().optional(),
     rootDocId: zz.objectId().optional(),
@@ -122,6 +123,7 @@ const updateProjectSettingsFallbackSchema = z.object({
     compiler: z.string().optional(),
     imageName: z.string().optional(),
     png2pdf: z.boolean().optional(),
+    pdfDownloadFilename: z.enum(['projectName', 'rootDocName']).optional(),
     mainBibliographyDocId: zz.objectId().optional(),
     name: z.string().optional(),
     rootDocId: zz.objectId().optional(),
@@ -215,6 +217,13 @@ const _ProjectController = {
 
     if (body.png2pdf != null) {
       await EditorController.promises.setPng2pdf(projectId, body.png2pdf)
+    }
+
+    if (body.pdfDownloadFilename != null) {
+      await EditorController.promises.setPdfDownloadFilename(
+        projectId,
+        body.pdfDownloadFilename
+      )
     }
 
     if (body.name != null) {

@@ -21,6 +21,7 @@ import Features from '../../infrastructure/Features.mjs'
 import ClsiCacheController from './ClsiCacheController.mjs'
 import { prepareZipAttachment } from '../../infrastructure/Response.mjs'
 import ClsiCacheHandler from './ClsiCacheHandler.mjs'
+import ProjectLocator from '../Project/ProjectLocator.mjs'
 import {
   getFilePath,
   getOutputFileURL,
@@ -30,6 +31,23 @@ import {
 const { z, zz, parseReq } = Validation
 
 const COMPILE_TIMEOUT_MS = 12 * 60 * 1000
+
+// Upper bound for the base name of a PDF download named after the main document
+const MAX_ROOT_DOC_PDF_NAME_LENGTH = 150
+
+// Path of the main document that produced the PDF, as sent by the frontend.
+// It is only used to derive the download filename, never to select a file.
+const pdfDownloadRootResourcePathSchema = zz.filepath().max(1024)
+
+// Only reads the optional rootResourcePath query field. Invalid values are
+// ignored, so that the download falls back to the default filename.
+const pdfDownloadRootResourcePathQuerySchema = z.object({
+  query: z.object({
+    rootResourcePath: pdfDownloadRootResourcePathSchema
+      .optional()
+      .catch(undefined),
+  }),
+})
 
 const pdfDownloadRateLimiter = new RateLimiter('full-pdf-download', {
   points: 1000,
@@ -324,6 +342,10 @@ const getOutputPDFFromClsiSchema = z.object({
     editorId: z.uuid().optional(),
     // presence-based flag, see compile()'s query fields above
     popupDownload: z.string().optional(),
+    // path of the main document that produced this PDF, used for the
+    // download filename when the project setting pdfDownloadFilename is
+    // 'rootDocName' (see output-files.ts)
+    rootResourcePath: pdfDownloadRootResourcePathSchema.optional(),
     // the PDF download link is built from the same query params as the
     // preview's pdfUrl (see output-files.ts), which includes compileGroup
     compileGroup: zz.compileGroup().optional(),
@@ -647,7 +669,12 @@ const _CompileController = {
   async downloadPdf(req, res) {
     const {
       params: { Project_id: projectId, build_id: buildId },
-      query: { clsiserverid: clsiServerId, editorId, popupDownload },
+      query: {
+        clsiserverid: clsiServerId,
+        editorId,
+        popupDownload,
+        rootResourcePath,
+      },
     } = parseReq(req, getOutputPDFFromClsiSchema, {
       fallbackSchema: getOutputPDFFromClsiFallbackSchema,
     })
@@ -667,10 +694,15 @@ const _CompileController = {
 
     const project = await ProjectGetter.promises.getProject(projectId, {
       name: 1,
+      pdfDownloadFilename: 1,
     })
 
     res.contentType('application/pdf')
-    const filename = `${_CompileController._getSafeProjectName(project)}.pdf`
+    const filename = await _CompileController._getPdfDownloadFilename(
+      projectId,
+      project,
+      rootResourcePath
+    )
 
     if (popupDownload) {
       res.setContentDisposition('attachment', { filename })
@@ -695,6 +727,82 @@ const _CompileController = {
   // Keep in sync with the logic for zip files in ProjectDownloadsController
   _getSafeProjectName(project) {
     return project.name.replace(/[^\p{L}\p{Nd}]/gu, '_')
+  },
+
+  /**
+   * Turn the path of a main document into a safe base name for a PDF
+   * download: drop folders and the file extension, replace any character
+   * other than letters, digits and '-' with '_' and limit the length.
+   *
+   * e.g. 'hefte/JoyrideOst_Heft1.tex' -> 'JoyrideOst_Heft1'
+   *
+   * @param {string | null | undefined} rootResourcePath
+   * @return {string | null} null when no usable name is left
+   */
+  _getSafeRootDocName(rootResourcePath) {
+    if (typeof rootResourcePath !== 'string') {
+      return null
+    }
+    const basename = Path.posix.basename(rootResourcePath)
+    const extension = Path.posix.extname(basename)
+    const name = extension ? basename.slice(0, -extension.length) : basename
+    const safeName = Array.from(name.replace(/[^\p{L}\p{Nd}-]/gu, '_'))
+      .slice(0, MAX_ROOT_DOC_PDF_NAME_LENGTH)
+      .join('')
+    if (!/[\p{L}\p{Nd}]/u.test(safeName)) {
+      return null
+    }
+    return safeName
+  },
+
+  /**
+   * Filename for downloading the compiled PDF.
+   *
+   * Defaults to the project name. When the project setting
+   * pdfDownloadFilename is 'rootDocName', the name of the main document that
+   * produced the PDF is used instead: the one passed by the frontend (which
+   * may be the currently open file rather than the project's main document),
+   * or else the project's main document. Falls back to the project name when
+   * no usable main document name is available.
+   *
+   * @param {string} projectId
+   * @param {{name: string, pdfDownloadFilename?: string}} project
+   * @param {string | null | undefined} rootResourcePath
+   * @return {Promise<string>}
+   */
+  async _getPdfDownloadFilename(projectId, project, rootResourcePath) {
+    if (project.pdfDownloadFilename === 'rootDocName') {
+      let rootDocName = _CompileController._getSafeRootDocName(rootResourcePath)
+      if (!rootDocName) {
+        try {
+          const { path } = await ProjectLocator.promises.findRootDoc({
+            project_id: projectId,
+          })
+          rootDocName = _CompileController._getSafeRootDocName(path?.fileSystem)
+        } catch (err) {
+          logger.warn(
+            { err, projectId },
+            'could not find root doc for pdf download filename'
+          )
+        }
+      }
+      if (rootDocName) {
+        return `${rootDocName}.pdf`
+      }
+    }
+    return `${_CompileController._getSafeProjectName(project)}.pdf`
+  },
+
+  /**
+   * Read the optional rootResourcePath query parameter of a PDF download.
+   * Invalid values are ignored, so that they fall back to the default name.
+   *
+   * @param req
+   * @return {string | undefined}
+   */
+  _getPdfDownloadRootResourcePath(req) {
+    const { query } = parseReq(req, pdfDownloadRootResourcePathQuerySchema)
+    return query.rootResourcePath
   },
 
   async deleteAuxFiles(req, res) {
@@ -1130,6 +1238,10 @@ const CompileController = {
   wordCount: expressify(_CompileController.wordCount),
 
   _getSafeProjectName: _CompileController._getSafeProjectName,
+  _getSafeRootDocName: _CompileController._getSafeRootDocName,
+  _getPdfDownloadFilename: _CompileController._getPdfDownloadFilename,
+  _getPdfDownloadRootResourcePath:
+    _CompileController._getPdfDownloadRootResourcePath,
   _getSplitTestOptions,
   _getUserIdForCompile: _CompileController._getUserIdForCompile,
 }

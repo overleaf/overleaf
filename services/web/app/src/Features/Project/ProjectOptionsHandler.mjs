@@ -8,6 +8,8 @@ import OError from '@overleaf/o-error'
 
 const { ReturnDocument } = mongodb
 
+const PDF_DOWNLOAD_FILENAME_OPTIONS = ['projectName', 'rootDocName']
+
 const ProjectOptionsHandler = {
   /**
    * @param {string} compiler
@@ -62,6 +64,25 @@ const ProjectOptionsHandler = {
   async setPng2pdf(projectId, png2pdf) {
     const conditions = { _id: projectId }
     const update = { png2pdf: Boolean(png2pdf) }
+    return Project.updateOne(conditions, update, {})
+  },
+
+  /**
+   * @param {string} pdfDownloadFilename
+   * @return {string}
+   */
+  normalizePdfDownloadFilename(pdfDownloadFilename) {
+    if (!PDF_DOWNLOAD_FILENAME_OPTIONS.includes(pdfDownloadFilename)) {
+      throw new OError('invalid pdfDownloadFilename', { pdfDownloadFilename })
+    }
+    return pdfDownloadFilename
+  },
+
+  async setPdfDownloadFilename(projectId, pdfDownloadFilename) {
+    pdfDownloadFilename =
+      ProjectOptionsHandler.normalizePdfDownloadFilename(pdfDownloadFilename)
+    const conditions = { _id: projectId }
+    const update = { pdfDownloadFilename }
     return Project.updateOne(conditions, update, {})
   },
 
@@ -134,6 +155,9 @@ export default {
   setCompiler: callbackify(ProjectOptionsHandler.setCompiler),
   setImageName: callbackify(ProjectOptionsHandler.setImageName),
   setPng2pdf: callbackify(ProjectOptionsHandler.setPng2pdf),
+  setPdfDownloadFilename: callbackify(
+    ProjectOptionsHandler.setPdfDownloadFilename
+  ),
   setSpellCheckLanguage: callbackify(
     ProjectOptionsHandler.setSpellCheckLanguage
   ),

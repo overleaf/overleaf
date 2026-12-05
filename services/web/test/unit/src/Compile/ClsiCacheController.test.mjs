@@ -33,6 +33,8 @@ describe('ClsiCacheController', function () {
     ctx.CompileController = {
       _getUserIdForCompile: sinon.stub().returns(ctx.userId),
       _getSafeProjectName: sinon.stub().returns('project-name'),
+      _getPdfDownloadFilename: sinon.stub().resolves('pdf-download-name.pdf'),
+      _getPdfDownloadRootResourcePath: sinon.stub().returns(undefined),
       _getSplitTestOptions: sinon.stub().resolves({
         pdfCachingMinChunkSize: 100,
         pdfDownloadDomain: 'https://example.com',
@@ -54,6 +56,16 @@ describe('ClsiCacheController', function () {
     vi.doMock('../../../../app/src/Features/Project/ProjectGetter', () => ({
       default: ctx.ProjectGetter,
     }))
+    ctx.pipeline = sinon.stub().resolves()
+    vi.doMock('node:stream/promises', () => ({ pipeline: ctx.pipeline }))
+    ctx.fetchUtils = {
+      fetchStreamWithResponse: sinon.stub().resolves({
+        stream: { destroy: sinon.stub() },
+        response: { status: 200, headers: new Headers() },
+      }),
+      RequestFailedError: class RequestFailedError extends Error {},
+    }
+    vi.doMock('@overleaf/fetch-utils', () => ctx.fetchUtils)
 
     ctx.controller = (await import(MODULE_PATH)).default
     ctx.req = new MockRequest(vi)
@@ -150,6 +162,62 @@ describe('ClsiCacheController', function () {
       await expect(ctx.controller.downloadFromCache(ctx.req, ctx.res)).to.be
         .rejected
       ctx.ClsiCacheHandler.getOutputFile.called.should.equal(false)
+    })
+
+    describe('when downloading the PDF', function () {
+      beforeEach(async function (ctx) {
+        ctx.project = { name: 'project', pdfDownloadFilename: 'rootDocName' }
+        ctx.ProjectGetter.promises.getProject.resolves(ctx.project)
+        ctx.ClsiCacheHandler.getOutputFile.resolves({
+          location: 'https://clsi-cache/output.pdf',
+        })
+        ctx.req.query = { rootResourcePath: 'hefte/JoyrideOst_Heft1.tex' }
+        ctx.CompileController._getPdfDownloadRootResourcePath.returns(
+          'hefte/JoyrideOst_Heft1.tex'
+        )
+        ctx.res.attachment = sinon.stub()
+        await ctx.controller.downloadFromCache(ctx.req, ctx.res)
+      })
+
+      it('should load the project name and the pdf filename setting', function (ctx) {
+        ctx.ProjectGetter.promises.getProject.should.have.been.calledWith(
+          ctx.projectId,
+          { name: 1, pdfDownloadFilename: 1 }
+        )
+      })
+
+      it('should derive the filename from the project and rootResourcePath', function (ctx) {
+        ctx.CompileController._getPdfDownloadRootResourcePath.should.have.been.calledWith(
+          ctx.req
+        )
+        ctx.CompileController._getPdfDownloadFilename.should.have.been.calledWith(
+          ctx.projectId,
+          ctx.project,
+          'hefte/JoyrideOst_Heft1.tex'
+        )
+        ctx.res.attachment.should.have.been.calledWith('pdf-download-name.pdf')
+      })
+
+      it('should stream the file', function (ctx) {
+        ctx.pipeline.should.have.been.called
+      })
+    })
+
+    describe('when downloading another output file', function () {
+      beforeEach(async function (ctx) {
+        ctx.req.params.filename = 'output.log'
+        ctx.ClsiCacheHandler.getOutputFile.resolves({
+          location: 'https://clsi-cache/output.log',
+        })
+        ctx.res.attachment = sinon.stub()
+        await ctx.controller.downloadFromCache(ctx.req, ctx.res)
+      })
+
+      it('should keep the original filename', function (ctx) {
+        ctx.CompileController._getPdfDownloadFilename.should.not.have.been
+          .called
+        ctx.res.attachment.should.have.been.calledWith('output.log')
+      })
     })
   })
 })
