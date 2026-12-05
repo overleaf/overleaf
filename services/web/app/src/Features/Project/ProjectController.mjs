@@ -1105,6 +1105,7 @@ const _ProjectController = {
         canUseClsiCache:
           Features.hasFeature('saas') &&
           ownerFeatures?.compileGroup === 'priority',
+        compileCachePerRootDoc: Boolean(Settings.compileCachePerRootDoc),
         canUsePng2Pdf:
           Features.hasFeature('saas') &&
           ownerFeatures?.compileGroup === 'priority' &&
