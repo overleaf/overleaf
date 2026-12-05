@@ -717,6 +717,10 @@ module.exports = {
 
   // By default turn on feature flag, can be overridden per request.
   enablePdfCaching: process.env.ENABLE_PDF_CACHING === 'true',
+  // The CLSI keeps a compile directory and the last output per main document
+  // (see services/clsi/app/js/RootDocCache.js). The editor then compiles as
+  // soon as another main document is opened, to show its PDF right away.
+  compileCachePerRootDoc: process.env.COMPILE_CACHE_PER_ROOT_DOC === 'true',
 
   // Maximum size of text documents in the real-time editing system.
   max_doc_length: 2 * 1024 * 1024, // 2mb

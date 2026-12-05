@@ -101,6 +101,7 @@ export interface Meta {
   'ol-cannot-use-ai': boolean
   'ol-capabilities': Array<'dropbox' | 'chat' | 'use-ai' | 'link-sharing'>
 
+  'ol-compileCachePerRootDoc': boolean
   'ol-compileSettings': {
     compileTimeout: number
   }

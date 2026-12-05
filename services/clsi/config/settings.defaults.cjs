@@ -42,6 +42,24 @@ module.exports = {
   maxUploadSize: 50 * 1024 * 1024,
   preciousFilePattern: process.env.PRECIOUS_FILE_PATTERN || '',
 
+  // Keep a compile directory and the last output per main document, see
+  // app/js/RootDocCache.js. Off by default.
+  rootDocCache: {
+    enabled: process.env.COMPILE_CACHE_PER_ROOT_DOC === 'true',
+    // maximum number of main documents per project/user
+    maxEntries:
+      parseInt(process.env.COMPILE_CACHE_PER_ROOT_DOC_MAX_ENTRIES, 10) || 20,
+    // maximum size per project/user
+    maxBytes:
+      (parseInt(process.env.COMPILE_CACHE_PER_ROOT_DOC_MAX_MB, 10) || 1024) *
+      1024 *
+      1024,
+    // file that changes on every TeX Live update, e.g.
+    // /usr/local/texlive/2026/tlpkg/texlive.tlpdb (optional)
+    texliveMarkerFile:
+      process.env.COMPILE_CACHE_PER_ROOT_DOC_TEXLIVE_MARKER || '',
+  },
+
   internal: {
     clsi: {
       port: 3013,

@@ -25,6 +25,7 @@ import LatexMetrics from './LatexMetrics.js'
 import { callbackifyMultiResult } from '@overleaf/promise-utils'
 import * as HistoryResourceWriter from './HistoryResourceWriter.js'
 import Png2Pdf from './Png2Pdf.js'
+import RootDocCache from './RootDocCache.js'
 
 const { downloadLatestCompileCache, downloadOutputDotSynctexFromCompileCache } =
   CLSICacheHandler
@@ -64,11 +65,33 @@ function getOutputDir(projectId, userId) {
 
 async function doCompileWithLock(request, stats, timings) {
   const compileDir = getCompileDir(request.project_id, request.user_id)
+  if (RootDocCache.isEnabled()) {
+    return await _doCompileWithRootDocCache(request, stats, timings)
+  }
   request.isInitialCompile =
     (await fsPromises.mkdir(compileDir, { recursive: true })) === compileDir
   // prevent simultaneous compiles
   const lock = LockManager.acquire(compileDir)
   try {
+    return await doCompile(request, stats, timings)
+  } finally {
+    lock.release()
+  }
+}
+
+async function _doCompileWithRootDocCache(request, stats, timings) {
+  const compileName = getCompileName(request.project_id, request.user_id)
+  const compileDir = getCompileDir(request.project_id, request.user_id)
+  // prevent simultaneous compiles, also while switching compile dirs
+  const lock = LockManager.acquire(compileDir)
+  try {
+    request.rootDocCache = await RootDocCache.activate(
+      compileName,
+      compileDir,
+      request
+    )
+    request.isInitialCompile =
+      (await fsPromises.mkdir(compileDir, { recursive: true })) === compileDir
     return await doCompile(request, stats, timings)
   } finally {
     lock.release()
@@ -170,6 +193,36 @@ async function doCompile(request, stats, timings) {
     'written files to disk'
   )
 
+  const rootDocCacheFingerprint = await RootDocCache.computeFingerprint(
+    request.rootDocCache,
+    compileDir,
+    resourceList,
+    request
+  )
+  if (
+    await RootDocCache.restoreOutputsIfUnchanged(
+      request.rootDocCache,
+      compileDir,
+      rootDocCacheFingerprint,
+      request
+    )
+  ) {
+    // nothing changed since the last compile of this main document
+    stats.rootDocCacheHit = 1
+    timings.compile = 0
+    const { outputFiles, buildId } = await _saveOutputFiles({
+      request,
+      compileDir,
+      resourceList,
+      stats,
+      timings,
+    })
+    timings.compileE2E = Date.now() - e2eCompileStart
+    await RootDocCache.enforceLimits(request.rootDocCache, compileDir)
+    return { outputFiles, buildId, baseHistoryVersion }
+  }
+  await RootDocCache.invalidateOutputs(request.rootDocCache)
+
   // set up environment variables for chktex
   let env = {
     OVERLEAF_PROJECT_ID: request.project_id,
@@ -267,6 +320,9 @@ async function doCompile(request, stats, timings) {
         request.user_id,
         allEntries
       )
+      await RootDocCache.dropActive(
+        getCompileName(request.project_id, request.user_id)
+      )
     }
 
     if (!shouldSkipMetrics(request)) {
@@ -312,7 +368,7 @@ async function doCompile(request, stats, timings) {
     'done compile'
   )
 
-  const { outputFiles, buildId } = await _saveOutputFiles({
+  const { outputFiles, rawOutputFiles, buildId } = await _saveOutputFiles({
     request,
     compileDir,
     resourceList,
@@ -320,6 +376,15 @@ async function doCompile(request, stats, timings) {
     timings,
   })
   timings.compileE2E = Date.now() - e2eCompileStart
+
+  await RootDocCache.saveOutputs(
+    request.rootDocCache,
+    compileDir,
+    rawOutputFiles,
+    rootDocCacheFingerprint,
+    path => ResourceWriter.isExtraneousFile(path)
+  )
+  await RootDocCache.enforceLimits(request.rootDocCache, compileDir)
 
   const status = stats['latexmk-errors'] ? 'error' : 'success'
   _emitMetrics(request, status, stats, timings)
@@ -389,7 +454,7 @@ async function _saveOutputFiles({
     )
 
   timings.output = Date.now() - start
-  return { outputFiles, allEntries, buildId }
+  return { outputFiles, rawOutputFiles, allEntries, buildId }
 }
 
 // Set a maximum size for reading output.fdb_latexmk files
@@ -425,6 +490,7 @@ async function stopCompile(projectId, userId) {
 async function clearProject(projectId, userId) {
   const compileDir = getCompileDir(projectId, userId)
   await fsPromises.rm(compileDir, { force: true, recursive: true })
+  await RootDocCache.clear(getCompileName(projectId, userId))
 }
 
 async function clearProjectWithListing(projectId, userId, allEntries) {
@@ -450,7 +516,9 @@ async function clearProjectWithListing(projectId, userId, allEntries) {
 async function _findAllDirs() {
   const root = Settings.path.compilesDir
   const files = await fsPromises.readdir(root)
-  const allDirs = files.map(file => Path.join(root, file))
+  const allDirs = files
+    .filter(file => file !== RootDocCache.CACHE_DIR_NAME)
+    .map(file => Path.join(root, file))
   return allDirs
 }
 
@@ -472,6 +540,13 @@ async function clearExpiredProjects(maxCacheAgeMs) {
       await fsPromises.rm(dir, { force: true, recursive: true })
     }
   }
+  await RootDocCache.clearExpired(
+    maxCacheAgeMs,
+    compileName =>
+      LockManager.getExistingLock(
+        Path.join(Settings.path.compilesDir, compileName)
+      ) != null
+  )
 }
 
 async function _checkDirectory(compileDir) {

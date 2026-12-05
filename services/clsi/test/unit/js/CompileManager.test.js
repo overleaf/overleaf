@@ -258,6 +258,27 @@ describe('CompileManager', () => {
       default: Metrics,
     }))
 
+    ctx.rootDocCacheContext = {
+      compileName: `${ctx.projectId}-${ctx.userId}`,
+      key: 'root-doc-key',
+    }
+    ctx.RootDocCache = {
+      CACHE_DIR_NAME: '.root-doc-cache',
+      isEnabled: sinon.stub().returns(false),
+      activate: sinon.stub().resolves(ctx.rootDocCacheContext),
+      computeFingerprint: sinon.stub().resolves(null),
+      restoreOutputsIfUnchanged: sinon.stub().resolves(false),
+      invalidateOutputs: sinon.stub().resolves(),
+      saveOutputs: sinon.stub().resolves(),
+      enforceLimits: sinon.stub().resolves(),
+      dropActive: sinon.stub().resolves(),
+      clear: sinon.stub().resolves(),
+      clearExpired: sinon.stub().resolves(),
+    }
+    vi.doMock('../../../app/js/RootDocCache', () => ({
+      default: ctx.RootDocCache,
+    }))
+
     ctx.CompileManager = (await import(MODULE_PATH)).default
   })
 
@@ -575,6 +596,179 @@ describe('CompileManager', () => {
       })
     })
 
+    describe('with the root doc cache disabled', () => {
+      beforeEach(async ctx => {
+        await ctx.CompileManager.promises.doCompileWithLock(ctx.request, {}, {})
+      })
+
+      it('should not switch compile directories', ctx => {
+        expect(ctx.RootDocCache.activate).not.to.have.been.called
+      })
+
+      it('should run LaTeX', ctx => {
+        expect(ctx.LatexRunner.promises.runLatex).to.have.been.called
+      })
+    })
+
+    describe('with the root doc cache enabled', () => {
+      beforeEach(ctx => {
+        ctx.RootDocCache.isEnabled.returns(true)
+        ctx.RootDocCache.computeFingerprint.resolves('fingerprint')
+      })
+
+      describe('when the inputs changed', () => {
+        beforeEach(async ctx => {
+          ctx.stats = {}
+          ctx.result = await ctx.CompileManager.promises.doCompileWithLock(
+            ctx.request,
+            ctx.stats,
+            {}
+          )
+        })
+
+        it('should activate the compile dir of the main document under the lock', ctx => {
+          expect(ctx.RootDocCache.activate).to.have.been.calledWith(
+            `${ctx.projectId}-${ctx.userId}`,
+            ctx.compileDir,
+            ctx.request
+          )
+          expect(ctx.LockManager.acquire).to.have.been.calledBefore(
+            ctx.RootDocCache.activate
+          )
+          expect(ctx.lock.release).to.have.been.calledAfter(
+            ctx.RootDocCache.enforceLimits
+          )
+        })
+
+        it('should create the compile directory after switching', ctx => {
+          expect(ctx.fsPromises.mkdir).to.have.been.calledWith(ctx.compileDir, {
+            recursive: true,
+          })
+          expect(ctx.RootDocCache.activate).to.have.been.calledBefore(
+            ctx.fsPromises.mkdir
+          )
+        })
+
+        it('should fingerprint the inputs after the sync', ctx => {
+          expect(ctx.RootDocCache.computeFingerprint).to.have.been.calledWith(
+            ctx.rootDocCacheContext,
+            ctx.compileDir,
+            ctx.resources,
+            ctx.request
+          )
+          expect(
+            ctx.ResourceWriter.promises.syncResourcesToDisk
+          ).to.have.been.calledBefore(ctx.RootDocCache.computeFingerprint)
+        })
+
+        it('should forget the stored outputs before running LaTeX', ctx => {
+          expect(ctx.RootDocCache.invalidateOutputs).to.have.been.calledWith(
+            ctx.rootDocCacheContext
+          )
+          expect(ctx.RootDocCache.invalidateOutputs).to.have.been.calledBefore(
+            ctx.LatexRunner.promises.runLatex
+          )
+        })
+
+        it('should run LaTeX', ctx => {
+          expect(ctx.LatexRunner.promises.runLatex).to.have.been.called
+        })
+
+        it('should store the output files with the fingerprint', ctx => {
+          expect(ctx.RootDocCache.saveOutputs).to.have.been.calledWith(
+            ctx.rootDocCacheContext,
+            ctx.compileDir,
+            ctx.outputFiles,
+            'fingerprint'
+          )
+          const isRegenerated = ctx.RootDocCache.saveOutputs.firstCall.args[4]
+          expect(typeof isRegenerated).to.equal('function')
+        })
+
+        it('should enforce the cache limits', ctx => {
+          expect(ctx.RootDocCache.enforceLimits).to.have.been.calledWith(
+            ctx.rootDocCacheContext,
+            ctx.compileDir
+          )
+        })
+
+        it('should return the output files', ctx => {
+          expect(ctx.result.outputFiles).to.equal(ctx.buildFiles)
+        })
+      })
+
+      describe('when nothing changed since the last compile of the main document', () => {
+        beforeEach(async ctx => {
+          ctx.RootDocCache.restoreOutputsIfUnchanged.resolves(true)
+          ctx.stats = {}
+          ctx.timings = {}
+          ctx.result = await ctx.CompileManager.promises.doCompileWithLock(
+            ctx.request,
+            ctx.stats,
+            ctx.timings
+          )
+        })
+
+        it('should not run LaTeX', ctx => {
+          expect(ctx.LatexRunner.promises.runLatex).not.to.have.been.called
+        })
+
+        it('should not forget the stored outputs', ctx => {
+          expect(ctx.RootDocCache.invalidateOutputs).not.to.have.been.called
+        })
+
+        it('should save the restored output files as a new build', ctx => {
+          expect(ctx.OutputCacheManager.promises.saveOutputFiles).to.have.been
+            .called
+          expect(ctx.result).to.deep.equal({
+            outputFiles: ctx.buildFiles,
+            buildId: ctx.buildId,
+            baseHistoryVersion: undefined,
+          })
+        })
+
+        it('should record the cache hit', ctx => {
+          expect(ctx.stats.rootDocCacheHit).to.equal(1)
+          expect(ctx.timings.compile).to.equal(0)
+        })
+      })
+
+      describe('when the compile times out', () => {
+        beforeEach(async ctx => {
+          const error = new Error('timed out!')
+          error.timedout = true
+          ctx.LatexRunner.promises.runLatex.rejects(error)
+          await expect(
+            ctx.CompileManager.promises.doCompileWithLock(ctx.request, {}, {})
+          ).to.be.rejected
+        })
+
+        it('should forget the main document of the removed compile dir', ctx => {
+          expect(ctx.RootDocCache.dropActive).to.have.been.calledWith(
+            `${ctx.projectId}-${ctx.userId}`
+          )
+        })
+
+        it('should not store output files', ctx => {
+          expect(ctx.RootDocCache.saveOutputs).not.to.have.been.called
+        })
+      })
+
+      describe('when the project is locked', () => {
+        beforeEach(async ctx => {
+          const error = new Error('locked')
+          ctx.LockManager.acquire.throws(error)
+          await expect(
+            ctx.CompileManager.promises.doCompileWithLock(ctx.request, {}, {})
+          ).to.be.rejectedWith(error)
+        })
+
+        it('should not switch compile directories', ctx => {
+          expect(ctx.RootDocCache.activate).not.to.have.been.called
+        })
+      })
+    })
+
     describe('with slow pngs from latexmk metrics', () => {
       beforeEach(ctx => {
         ctx.request.isCompileFromHistory = true
@@ -626,6 +820,14 @@ describe('CompileManager', () => {
         force: true,
         recursive: true,
       })
+    })
+
+    it('should clear the root doc cache', async ctx => {
+      await ctx.CompileManager.promises.clearProject(ctx.projectId, ctx.userId)
+
+      expect(ctx.RootDocCache.clear).to.have.been.calledWith(
+        `${ctx.projectId}-${ctx.userId}`
+      )
     })
   })
 

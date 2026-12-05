@@ -35,6 +35,7 @@ import { useFileTreeData } from '@/shared/context/file-tree-data-context'
 import { useDetachContext } from '@/shared/context/detach-context'
 import { useFileTreePathContext } from '@/features/file-tree/contexts/file-tree-path'
 import { useRootDoc } from '@/shared/hooks/use-root-doc'
+import { shouldCompileOnRootDocSwitch } from '@/features/pdf-preview/util/root-doc-switch'
 import { useUserSettingsContext } from '@/shared/context/user-settings-context'
 import { useFeatureFlag } from '@/shared/context/split-test-context'
 import { useEditorManagerContext } from '@/features/ide-react/context/editor-manager-context'
@@ -710,6 +711,55 @@ export const LocalCompileProvider: FC<React.PropsWithChildren> = ({
       compiler.debouncedAutoCompile.cancel()
     }
   }, [compiler])
+
+  // With a compile cache per main document on the CLSI, compile as soon as
+  // another main document is opened or set as the project's main document:
+  // an unchanged main document is answered from the cache right away.
+  const [compileOnRootDocSwitch] = useState(() =>
+    Boolean(getMeta('ol-compileCachePerRootDoc'))
+  )
+  const previousProjectRootDocIdRef = useRef(rootDocId)
+  const projectRootDocChangedRef = useRef(false)
+  const lastRootDocSwitchCompileRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (previousProjectRootDocIdRef.current !== rootDocId) {
+      previousProjectRootDocIdRef.current = rootDocId
+      projectRootDocChangedRef.current = true
+    }
+    if (!compileOnRootDocSwitch || !compiledOnce || !data) return
+    if (compiling || !pdfPreviewOpen) return
+
+    const nextRootDocId = getRootDocInfo().rootDocId
+    if (!nextRootDocId || nextRootDocId === lastCompileRootDocId) {
+      lastRootDocSwitchCompileRef.current = null
+      projectRootDocChangedRef.current = false
+      return
+    }
+    if (
+      shouldCompileOnRootDocSwitch({
+        nextRootDocId,
+        lastCompileRootDocId,
+        openDocId: currentDocument?.doc_id,
+        projectRootDocChanged: projectRootDocChangedRef.current,
+        lastSwitchCompileRootDocId: lastRootDocSwitchCompileRef.current,
+      })
+    ) {
+      lastRootDocSwitchCompileRef.current = nextRootDocId
+      projectRootDocChangedRef.current = false
+      compiler.compile()
+    }
+  }, [
+    compileOnRootDocSwitch,
+    compiledOnce,
+    data,
+    compiling,
+    pdfPreviewOpen,
+    currentDocument,
+    rootDocId,
+    getRootDocInfo,
+    lastCompileRootDocId,
+    compiler,
+  ])
 
   // start a compile manually
   const startCompile = useCallback(
