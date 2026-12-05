@@ -115,6 +115,18 @@ describe('CompileController', function () {
       }),
     }))
 
+    vi.doMock('../../../../app/src/Features/Project/ProjectLocator', () => ({
+      default: (ctx.ProjectLocator = {
+        promises: {
+          findRootDoc: sinon.stub().resolves({
+            element: null,
+            path: null,
+            folder: null,
+          }),
+        },
+      }),
+    }))
+
     vi.doMock(
       '../../../../app/src/Features/Compile/ClsiCacheController',
       () => ({
@@ -761,6 +773,64 @@ describe('CompileController', function () {
     })
   })
 
+  describe('_getSafeRootDocName', function () {
+    const cases = [
+      ['main.tex', 'main'],
+      ['hefte/JoyrideOst_Heft1.tex', 'JoyrideOst_Heft1'],
+      ['a/b/c/Heft-1.tex', 'Heft-1'],
+      ['Kapitel 1 (Entwurf).tex', 'Kapitel_1__Entwurf_'],
+      ['Übung.ltx', 'Übung'],
+      ['report.v2.tex', 'report_v2'],
+      ['noextension', 'noextension'],
+      ['.tex', '_tex'],
+      ['folder/"quoted";name.tex', '_quoted__name'],
+      ['folder\\windows.tex', 'folder_windows'],
+    ]
+    for (const [input, expected] of cases) {
+      it(`should turn ${JSON.stringify(input)} into ${JSON.stringify(expected)}`, function (ctx) {
+        expect(ctx.CompileController._getSafeRootDocName(input)).toBe(expected)
+      })
+    }
+
+    it('should limit the length of the name', function (ctx) {
+      const name = ctx.CompileController._getSafeRootDocName(
+        `${'ä'.repeat(500)}.tex`
+      )
+      expect(name).toBe('ä'.repeat(150))
+    })
+
+    for (const input of [undefined, null, '', '---.tex', '()[].tex']) {
+      it(`should return null for ${JSON.stringify(input)}`, function (ctx) {
+        expect(ctx.CompileController._getSafeRootDocName(input)).toBe(null)
+      })
+    }
+  })
+
+  describe('_getPdfDownloadRootResourcePath', function () {
+    it('should return a valid path', function (ctx) {
+      ctx.req.query = { rootResourcePath: 'hefte/JoyrideOst_Heft1.tex' }
+      expect(
+        ctx.CompileController._getPdfDownloadRootResourcePath(ctx.req)
+      ).toBe('hefte/JoyrideOst_Heft1.tex')
+    })
+
+    it('should ignore a missing path', function (ctx) {
+      ctx.req.query = {}
+      expect(
+        ctx.CompileController._getPdfDownloadRootResourcePath(ctx.req)
+      ).toBe(undefined)
+    })
+
+    for (const invalid of ['../secret.tex', '/abs.tex', 'x'.repeat(1025)]) {
+      it(`should ignore an invalid path (${invalid.slice(0, 20)})`, function (ctx) {
+        ctx.req.query = { rootResourcePath: invalid }
+        expect(
+          ctx.CompileController._getPdfDownloadRootResourcePath(ctx.req)
+        ).toBe(undefined)
+      })
+    }
+  })
+
   describe('downloadPdf', function () {
     beforeEach(function (ctx) {
       ctx.clsiServerId = 'clsi-server-1'
@@ -781,7 +851,7 @@ describe('CompileController', function () {
 
       it('should look up the project', function (ctx) {
         ctx.ProjectGetter.promises.getProject
-          .calledWith(ctx.projectId, { name: 1 })
+          .calledWith(ctx.projectId, { name: 1, pdfDownloadFilename: 1 })
           .should.equal(true)
       })
 
@@ -818,6 +888,123 @@ describe('CompileController', function () {
       it('should set the content-disposition to attachment', function (ctx) {
         expect(ctx.res.setContentDisposition).toBeCalledWith('attachment', {
           filename: 'test_namè__1.pdf',
+        })
+      })
+    })
+
+    describe('with a rootResourcePath and the default filename setting', function () {
+      beforeEach(async function (ctx) {
+        ctx.req.query = {
+          clsiserverid: ctx.clsiServerId,
+          popupDownload: 'true',
+          rootResourcePath: 'hefte/JoyrideOst_Heft1.tex',
+        }
+        await ctx.CompileController.downloadPdf(ctx.req, ctx.res, ctx.next)
+      })
+
+      it('should keep using the project name', function (ctx) {
+        expect(ctx.res.setContentDisposition).toBeCalledWith('attachment', {
+          filename: 'test_namè__1.pdf',
+        })
+      })
+
+      it('should not look up the root doc', function (ctx) {
+        ctx.ProjectLocator.promises.findRootDoc.should.not.have.been.called
+      })
+    })
+
+    describe('with pdfDownloadFilename set to projectName', function () {
+      beforeEach(async function (ctx) {
+        ctx.project.pdfDownloadFilename = 'projectName'
+        ctx.req.query = {
+          clsiserverid: ctx.clsiServerId,
+          popupDownload: 'true',
+          rootResourcePath: 'hefte/JoyrideOst_Heft1.tex',
+        }
+        await ctx.CompileController.downloadPdf(ctx.req, ctx.res, ctx.next)
+      })
+
+      it('should use the project name', function (ctx) {
+        expect(ctx.res.setContentDisposition).toBeCalledWith('attachment', {
+          filename: 'test_namè__1.pdf',
+        })
+      })
+    })
+
+    describe('with pdfDownloadFilename set to rootDocName', function () {
+      beforeEach(function (ctx) {
+        ctx.project.pdfDownloadFilename = 'rootDocName'
+      })
+
+      describe('with a rootResourcePath', function () {
+        beforeEach(async function (ctx) {
+          ctx.req.query = {
+            clsiserverid: ctx.clsiServerId,
+            popupDownload: 'true',
+            rootResourcePath: 'hefte/JoyrideOst_Heft1.tex',
+          }
+          await ctx.CompileController.downloadPdf(ctx.req, ctx.res, ctx.next)
+        })
+
+        it('should use the name of the compiled main document', function (ctx) {
+          expect(ctx.res.setContentDisposition).toBeCalledWith('attachment', {
+            filename: 'JoyrideOst_Heft1.pdf',
+          })
+        })
+
+        it('should not look up the root doc', function (ctx) {
+          ctx.ProjectLocator.promises.findRootDoc.should.not.have.been.called
+        })
+
+        it('should proxy the PDF from the CLSI', function (ctx) {
+          ctx.fetchUtils.fetchStreamWithResponse.should.have.been.calledWith(
+            `${ctx.settings.apis.clsi.downloadHost}/project/${ctx.projectId}/user/${ctx.user_id}/build/${ctx.build_id}/output/output.pdf?clsiserverid=${ctx.clsiServerId}`
+          )
+        })
+      })
+
+      describe('without a rootResourcePath', function () {
+        beforeEach(async function (ctx) {
+          ctx.ProjectLocator.promises.findRootDoc.resolves({
+            element: { name: 'Heft-2.tex' },
+            path: { fileSystem: '/hefte/Heft-2.tex' },
+            folder: {},
+          })
+          await ctx.CompileController.downloadPdf(ctx.req, ctx.res, ctx.next)
+        })
+
+        it("should use the name of the project's main document", function (ctx) {
+          ctx.ProjectLocator.promises.findRootDoc.should.have.been.calledWith({
+            project_id: ctx.projectId,
+          })
+          expect(ctx.res.setContentDisposition).toBeCalledWith('inline', {
+            filename: 'Heft-2.pdf',
+          })
+        })
+      })
+
+      describe('without a rootResourcePath or main document', function () {
+        beforeEach(async function (ctx) {
+          await ctx.CompileController.downloadPdf(ctx.req, ctx.res, ctx.next)
+        })
+
+        it('should fall back to the project name', function (ctx) {
+          expect(ctx.res.setContentDisposition).toBeCalledWith('inline', {
+            filename: 'test_namè__1.pdf',
+          })
+        })
+      })
+
+      describe('when looking up the main document fails', function () {
+        beforeEach(async function (ctx) {
+          ctx.ProjectLocator.promises.findRootDoc.rejects(new Error('oops'))
+          await ctx.CompileController.downloadPdf(ctx.req, ctx.res, ctx.next)
+        })
+
+        it('should fall back to the project name', function (ctx) {
+          expect(ctx.res.setContentDisposition).toBeCalledWith('inline', {
+            filename: 'test_namè__1.pdf',
+          })
         })
       })
     })

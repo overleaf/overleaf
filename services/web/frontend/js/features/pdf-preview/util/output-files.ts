@@ -3,6 +3,7 @@ import BibLogParser, {
   BibLogEntry,
 } from '../../../ide/log-parser/bib-log-parser'
 import { enablePdfCaching } from './pdf-caching-flags'
+import { addRootResourcePathToPdfDownloadUrl } from './pdf-download-url'
 import { debugConsole } from '@/utils/debugging'
 import { dirname, findEntityByPath } from '@/features/file-tree/util/path'
 import '@/utils/readable-stream-async-iterator-polyfill'
@@ -47,12 +48,21 @@ export function handleOutputFiles(
 
   outputFile.pdfUrl = `${buildURL(outputFile, data.pdfDownloadDomain)}?${params}`
 
+  // the main document that produced this PDF, used for the download filename
+  const rootResourcePath = data.options?.rootResourcePath
+
   if (data.fromCache) {
-    outputFile.pdfDownloadUrl = outputFile.downloadURL
+    outputFile.pdfDownloadUrl = addRootResourcePathToPdfDownloadUrl(
+      outputFile.downloadURL,
+      rootResourcePath
+    )
   } else {
     // build the URL for downloading the PDF
     params.set('popupDownload', 'true') // save PDF download as file
     params.set('editorId', outputFile.editorId)
+    if (rootResourcePath) {
+      params.set('rootResourcePath', rootResourcePath)
+    }
 
     outputFile.pdfDownloadUrl = `/download/project/${projectId}/build/${outputFile.build}/output/output.pdf?${params}`
   }

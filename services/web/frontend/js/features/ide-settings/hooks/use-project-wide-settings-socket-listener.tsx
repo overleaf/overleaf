@@ -35,6 +35,15 @@ export default function useProjectWideSettingsSocketListener() {
     [project, updateProject]
   )
 
+  const setPdfDownloadFilename = useCallback(
+    (pdfDownloadFilename: ProjectSettings['pdfDownloadFilename']) => {
+      if (project) {
+        updateProject({ pdfDownloadFilename })
+      }
+    },
+    [project, updateProject]
+  )
+
   const setSpellCheckLanguage = useCallback(
     (spellCheckLanguage: ProjectSettings['spellCheckLanguage']) => {
       if (project) {
@@ -61,12 +70,17 @@ export default function useProjectWideSettingsSocketListener() {
       socket.on('compilerUpdated', setCompiler)
       socket.on('imageNameUpdated', setImageName)
       socket.on('png2pdfUpdated', setPng2pdf)
+      socket.on('pdfDownloadFilenameUpdated', setPdfDownloadFilename)
       socket.on('spellCheckLanguageUpdated', setSpellCheckLanguage)
       socket.on('referenceFormatUpdated', setReferenceFormat)
       return () => {
         socket.removeListener('compilerUpdated', setCompiler)
         socket.removeListener('imageNameUpdated', setImageName)
         socket.removeListener('png2pdfUpdated', setPng2pdf)
+        socket.removeListener(
+          'pdfDownloadFilenameUpdated',
+          setPdfDownloadFilename
+        )
         socket.removeListener(
           'spellCheckLanguageUpdated',
           setSpellCheckLanguage
@@ -81,6 +95,7 @@ export default function useProjectWideSettingsSocketListener() {
     setImageName,
     setReferenceFormat,
     setPng2pdf,
+    setPdfDownloadFilename,
     setSpellCheckLanguage,
   ])
 }

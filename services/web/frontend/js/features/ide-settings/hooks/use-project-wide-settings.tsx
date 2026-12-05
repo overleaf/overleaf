@@ -47,6 +47,16 @@ export default function useProjectWideSettings() {
     [saveProjectSettings]
   )
 
+  const setPdfDownloadFilename = useCallback(
+    async (newPdfDownloadFilename: ProjectSettings['pdfDownloadFilename']) => {
+      await saveProjectSettings(
+        'pdfDownloadFilename',
+        newPdfDownloadFilename
+      ).catch(debugConsole.error)
+    },
+    [saveProjectSettings]
+  )
+
   const { setRootDocId, rootDocId } = useRootDocId()
   const setSpellCheckLanguage = useSetSpellCheckLanguage()
 
@@ -59,6 +69,8 @@ export default function useProjectWideSettings() {
     setReferenceFormat,
     png2pdf: project?.png2pdf ?? png2pdfEnabled,
     setPng2pdf,
+    pdfDownloadFilename: project?.pdfDownloadFilename ?? 'projectName',
+    setPdfDownloadFilename,
     rootDocId,
     setRootDocId,
     spellCheckLanguage: project?.spellCheckLanguage,

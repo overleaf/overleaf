@@ -26,6 +26,7 @@ export default ProjectEditorHandler = {
       spellCheckLanguage: project.spellCheckLanguage,
       referenceFormat: project.referenceFormat,
       png2pdf: project.png2pdf,
+      pdfDownloadFilename: project.pdfDownloadFilename,
       deletedByExternalDataSource: project.deletedByExternalDataSource || false,
       imageName:
         project.imageName != null

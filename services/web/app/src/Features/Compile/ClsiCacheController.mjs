@@ -87,9 +87,9 @@ async function _downloadFromCacheWithParams(
   const userId = CompileController._getUserIdForCompile(req)
   const ac = new AbortController()
   let timer = setTimeout(() => ac.abort(), 10_000)
-  let location, projectName
+  let location, project
   try {
-    ;[{ location }, { name: projectName }] = await Promise.all([
+    ;[{ location }, project] = await Promise.all([
       ClsiCacheHandler.getOutputFile(
         projectId,
         userId,
@@ -97,7 +97,10 @@ async function _downloadFromCacheWithParams(
         filename,
         ac.signal
       ),
-      ProjectGetter.promises.getProject(projectId, { name: 1 }),
+      ProjectGetter.promises.getProject(projectId, {
+        name: 1,
+        pdfDownloadFilename: 1,
+      }),
     ])
   } catch (err) {
     clearTimeout(timer)
@@ -130,7 +133,11 @@ async function _downloadFromCacheWithParams(
   const ext = Path.extname(filename)
   res.attachment(
     ext === '.pdf'
-      ? `${CompileController._getSafeProjectName({ name: projectName })}.pdf`
+      ? await CompileController._getPdfDownloadFilename(
+          projectId,
+          project,
+          CompileController._getPdfDownloadRootResourcePath(req)
+        )
       : filename
   )
   // Downloads can take a while on a slow connection, increase timeouts to 10min

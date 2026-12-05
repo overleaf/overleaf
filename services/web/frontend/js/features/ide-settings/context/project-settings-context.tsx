@@ -9,6 +9,9 @@ type ProjectSettingsSetterContextValue = {
   setCompiler: (compiler: ProjectSettings['compiler']) => Promise<void>
   setImageName: (imageName: ProjectSettings['imageName']) => Promise<void>
   setPng2pdf: (png2pdf: ProjectSettings['png2pdf']) => Promise<void>
+  setPdfDownloadFilename: (
+    pdfDownloadFilename: ProjectSettings['pdfDownloadFilename']
+  ) => Promise<void>
   setRootDocId: (rootDocId: ProjectSettings['rootDocId']) => void
   setSpellCheckLanguage: (
     spellCheckLanguage: ProjectSettings['spellCheckLanguage']
@@ -66,6 +69,8 @@ export const ProjectSettingsProvider: FC<React.PropsWithChildren> = ({
     setImageName,
     png2pdf,
     setPng2pdf,
+    pdfDownloadFilename,
+    setPdfDownloadFilename,
     rootDocId,
     setRootDocId,
     spellCheckLanguage,
@@ -131,6 +136,8 @@ export const ProjectSettingsProvider: FC<React.PropsWithChildren> = ({
       setImageName,
       png2pdf,
       setPng2pdf,
+      pdfDownloadFilename,
+      setPdfDownloadFilename,
       rootDocId,
       setRootDocId,
       spellCheckLanguage,
@@ -189,6 +196,8 @@ export const ProjectSettingsProvider: FC<React.PropsWithChildren> = ({
       setImageName,
       png2pdf,
       setPng2pdf,
+      pdfDownloadFilename,
+      setPdfDownloadFilename,
       rootDocId,
       setRootDocId,
       spellCheckLanguage,

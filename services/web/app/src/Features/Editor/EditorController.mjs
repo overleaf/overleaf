@@ -586,6 +586,24 @@ const EditorController = {
     })
   },
 
+  setPdfDownloadFilename(projectId, pdfDownloadFilename, callback) {
+    ProjectOptionsHandler.setPdfDownloadFilename(
+      projectId,
+      pdfDownloadFilename,
+      function (err) {
+        if (err) {
+          return callback(err)
+        }
+        EditorRealTimeController.emitToRoom(
+          projectId,
+          'pdfDownloadFilenameUpdated',
+          pdfDownloadFilename
+        )
+        callback()
+      }
+    )
+  },
+
   setSpellCheckLanguage(projectId, languageCode, callback) {
     ProjectOptionsHandler.setSpellCheckLanguage(
       projectId,
@@ -746,6 +764,7 @@ EditorController.promises = {
   setCompiler: promisify(EditorController.setCompiler),
   setImageName: promisify(EditorController.setImageName),
   setPng2pdf: promisify(EditorController.setPng2pdf),
+  setPdfDownloadFilename: promisify(EditorController.setPdfDownloadFilename),
   setSpellCheckLanguage: promisify(EditorController.setSpellCheckLanguage),
   setPublicAccessLevel: promisify(EditorController.setPublicAccessLevel),
   setRootDoc: promisify(EditorController.setRootDoc),

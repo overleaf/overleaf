@@ -18,6 +18,7 @@ import {
 import OLIconButton from '@/shared/components/ol/ol-icon-button'
 import getMeta from '@/utils/meta'
 import { v4 as uuid } from 'uuid'
+import { addRootResourcePathToPdfDownloadUrl } from '@/features/pdf-preview/util/pdf-download-url'
 import { useFeatureFlag } from '@/shared/context/split-test-context'
 
 export const FAKE_EDITOR_ID = uuid()
@@ -68,7 +69,12 @@ function CompileAndDownloadProjectPDFButton({
               const outputFile = data.outputFiles
                 .filter((file: { path: string }) => file.path === 'output.pdf')
                 .pop()
-              location.assign(outputFile.downloadURL)
+              location.assign(
+                addRootResourcePathToPdfDownloadUrl(
+                  outputFile.downloadURL,
+                  data.options.rootResourcePath
+                )
+              )
               onDone?.(e)
               return
             } catch {

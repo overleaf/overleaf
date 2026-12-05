@@ -53,6 +53,8 @@ export const ProjectSchema = new Schema(
     deletedDocs: [DeletedDocSchema],
     imageName: { type: String },
     png2pdf: { type: Boolean },
+    // 'projectName' (default when unset) or 'rootDocName'
+    pdfDownloadFilename: { type: String },
     brandVariationId: { type: String },
     track_changes: { type: Object },
     tokens: {

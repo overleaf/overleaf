@@ -4,12 +4,16 @@ import { postJSON } from '../../../infrastructure/fetch-json'
 import { debugConsole } from '@/utils/debugging'
 import { UserSettings } from '../../../../../types/user-settings'
 
+export type PdfDownloadFilename = 'projectName' | 'rootDocName'
+
 export interface ProjectSettings {
   compiler: ProjectCompiler
   imageName: string
   // Optional: a project that has never set png2pdf sends no value, which the
   // compile context treats as "no preference, use the local default".
   png2pdf?: boolean
+  // Optional: a project that has never set it uses the project name.
+  pdfDownloadFilename?: PdfDownloadFilename
   rootDocId: string
   spellCheckLanguage: string
   name: string
