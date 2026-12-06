@@ -27,6 +27,7 @@ import {
   TrackedDeletes,
   trackedDeletesFromState,
 } from '@/features/source-editor/utils/tracked-deletes'
+import { isComposing } from './composition'
 import {
   CommentRangeValue,
   restoreDetachedCommentsEffect,
@@ -415,7 +416,15 @@ const buildCommentRestoreOps = (
 }
 
 const updateSender = EditorState.transactionExtender.of(tr => {
-  if (!tr.docChanged || tr.annotation(Transaction.remote)) {
+  // While an IME composition is active, pause submitting ops to the OT layer.
+  // The composed text (which may include a non-BMP emoji that the OT core
+  // cannot represent) is reconciled once when the composition ends (see
+  // `composition.ts`).
+  if (
+    !tr.docChanged ||
+    tr.annotation(Transaction.remote) ||
+    isComposing(tr.startState)
+  ) {
     return {}
   }
 

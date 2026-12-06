@@ -34,6 +34,7 @@ import {
   TrackedDeletes,
   trackedDeletesFromState,
 } from '@/features/source-editor/utils/tracked-deletes'
+import { isComposing } from './composition'
 
 /*
  * Integrate CodeMirror 6 with the real-time system, via ShareJS.
@@ -76,7 +77,10 @@ export const realtime = (
 
     return {
       update(update) {
-        if (update.docChanged) {
+        // While an IME composition is active, pause forwarding to the OT layer.
+        // The composed text (which may include an emoji preview) is reconciled
+        // once when the composition ends (see `composition.ts`).
+        if (update.docChanged && !isComposing(update.state)) {
           editor.handleUpdateFromCM(update.transactions, currentDoc.ranges)
         }
       },
@@ -118,6 +122,10 @@ type OTAdapter = {
 export class EditorFacade extends EventEmitter {
   private otAdapter: OTAdapter | null
   public events: EventEmitter
+  // Set by the OT adapters when a remote op arrives while an IME composition is
+  // active (its editor echo is buffered rather than applied). Read by the
+  // composition reconcile in `composition.ts` to decide it cannot safely merge.
+  public remoteOpDuringComposition = false
 
   constructor(public view: EditorView) {
     super()
@@ -220,11 +228,21 @@ class ShareLatexOTAdapter {
     }
 
     const onInsert = (pos: number, text: string) => {
+      if (isComposing(this.editor.view.state)) {
+        // Buffer the remote echo during composition so the IME isn't disrupted
+        // (see composition.ts). The OT snapshot has already advanced.
+        this.editor.remoteOpDuringComposition = true
+        return
+      }
       this.editor.cmInsert(pos, text, 'remote')
       check()
     }
 
     const onDelete = (pos: number, text: string) => {
+      if (isComposing(this.editor.view.state)) {
+        this.editor.remoteOpDuringComposition = true
+        return
+      }
       this.editor.cmDelete(pos, text, 'remote')
       check()
     }
@@ -368,6 +386,15 @@ class HistoryOTAdapter {
   // shareDoc.snapshot (already final) against an intermediate doc.
   onRemoteOp(operations: EditOperation[], oldSnapshot?: StringFileData) {
     const view = this.editor.view
+    if (isComposing(view.state)) {
+      // The snapshot already includes this batch. Leave the IME preview alone
+      // and reconcile against the snapshot if a remote text edit arrived.
+      if (operations.some(operation => operation instanceof TextOperation)) {
+        this.editor.remoteOpDuringComposition = true
+      }
+      return
+    }
+
     let composed = ChangeSet.empty(view.state.doc.length)
     let trackedDeletes = trackedDeletesFromState(view.state)
     let trackedChanges: TrackedChangeList | null = null

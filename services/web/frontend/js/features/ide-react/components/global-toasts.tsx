@@ -6,6 +6,7 @@ import { debugConsole } from '@/utils/debugging'
 import importOverleafModules from '../../../../macros/import-overleaf-module.macro'
 import { OLToastContainer } from '@/shared/components/ol/ol-toast-container'
 import clipboardToastGenerators from '@/features/source-editor/components/clipboard-toasts'
+import compositionToastGenerators from '@/features/source-editor/components/composition-toasts'
 import exportDocumentToastGenerators from '@/features/ide-react/components/toolbar/export-document-toasts'
 import connectionRestoredToastGenerators from '@/features/ide-react/components/connection-restored-toast'
 import deepLinkToastGenerators from '@/features/ide-react/components/deep-link-toasts'
@@ -30,6 +31,7 @@ type GlobalToastGenerator = (
 const GENERATOR_LIST: GlobalToastGeneratorEntry[] = [
   ...moduleGenerators.flat(),
   ...clipboardToastGenerators,
+  ...compositionToastGenerators,
   ...exportDocumentToastGenerators,
   ...connectionRestoredToastGenerators,
   ...deepLinkToastGenerators,
