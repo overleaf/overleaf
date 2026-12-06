@@ -7,9 +7,9 @@ import OLButton from '@/shared/components/ol/ol-button'
 import OLFormControl from '@/shared/components/ol/ol-form-control'
 import OLFormLabel from '@/shared/components/ol/ol-form-label'
 import {
-  DropdownHeader,
-  DropdownItem,
-} from '@/shared/components/dropdown/dropdown-menu'
+  OLDropdownHeader,
+  OLDropdownItem,
+} from '@/shared/components/ol/ol-dropdown-menu'
 import MaterialIcon from '@/shared/components/material-icon'
 
 const FUZZY_SEARCH_THRESHOLD = 0.5
@@ -34,6 +34,10 @@ export type OLAutocompleteProps = {
   expandUp?: boolean
   onClose?: () => void
   isOpen?: boolean
+  scrollIntoView?: (
+    node: HTMLElement | null,
+    menuNode: HTMLElement | null
+  ) => void
 }
 
 type OLAutocompleteDisplayItem =
@@ -61,6 +65,7 @@ function OLAutocompleteInternal({
   expandUp = false,
   onClose,
   isOpen: controlledIsOpen,
+  scrollIntoView,
 }: OLAutocompleteProps) {
   const { t } = useTranslation()
 
@@ -143,6 +148,7 @@ function OLAutocompleteInternal({
     items: displayItems,
     defaultHighlightedIndex: 0,
     ...(controlledIsOpen !== undefined && { isOpen: controlledIsOpen }),
+    ...(scrollIntoView !== undefined && { scrollIntoView }),
     itemToString: item => {
       if (!item) return ''
       return item.type === 'create' ? item.inputValue : item.label
@@ -210,7 +216,9 @@ function OLAutocompleteInternal({
             'dropdown-item-highlighted': highlightedIndex === index,
           })}
         >
-          <span className="text-muted">{createOptionPrefix} </span>
+          <span className="ol-autocomplete-create-prefix">
+            {createOptionPrefix}{' '}
+          </span>
           <strong>'{internalInputValue}'</strong>
         </OLButton>
       </li>
@@ -239,6 +247,7 @@ function OLAutocompleteInternal({
           {...getInputProps({
             ref: inputRef,
           })}
+          type="text"
           placeholder={placeholder}
           disabled={disabled}
         />
@@ -283,7 +292,9 @@ function OLAutocompleteInternal({
                   )}
                   {hasGroupHeader && (
                     <li>
-                      <DropdownHeader as="span">{item.group}</DropdownHeader>
+                      <OLDropdownHeader as="span">
+                        {item.group}
+                      </OLDropdownHeader>
                     </li>
                   )}
                   <li
@@ -296,7 +307,7 @@ function OLAutocompleteInternal({
                       index: displayIndex,
                     })}
                   >
-                    <DropdownItem
+                    <OLDropdownItem
                       as="span"
                       role={undefined}
                       className={classnames({
@@ -305,7 +316,7 @@ function OLAutocompleteInternal({
                       })}
                     >
                       {item.label}
-                    </DropdownItem>
+                    </OLDropdownItem>
                   </li>
                 </Fragment>
               )
@@ -329,7 +340,7 @@ function OLAutocompleteInternal({
                 key={`${item.value}${index}`}
                 {...getItemProps({ item, index })}
               >
-                <DropdownItem
+                <OLDropdownItem
                   as="span"
                   role={undefined}
                   className={classnames({
@@ -337,7 +348,7 @@ function OLAutocompleteInternal({
                   })}
                 >
                   {item.label}
-                </DropdownItem>
+                </OLDropdownItem>
               </li>
             )
           })

@@ -1,7 +1,8 @@
 import {
-  DropdownItem,
-  DropdownHeader,
-} from '@/shared/components/dropdown/dropdown-menu'
+  OLDropdownItem,
+  OLDropdownHeader,
+  OLDropdownDivider,
+} from '@/shared/components/ol/ol-dropdown-menu'
 import {
   IdeLayout,
   IdeView,
@@ -14,8 +15,15 @@ import OLSpinner from '@/shared/components/ol/ol-spinner'
 import { isMac } from '@/shared/utils/os'
 import { Shortcut } from '@/shared/components/shortcut'
 import classNames from 'classnames'
+import { useEditorAnalytics } from '@/shared/hooks/use-editor-analytics'
+import { useFeatureFlag } from '@/shared/context/split-test-context'
 
-type LayoutOption = 'sideBySide' | 'editorOnly' | 'pdfOnly' | 'detachedPdf'
+type LayoutOption =
+  | 'sideBySide'
+  | 'editorOnly'
+  | 'pdfOnly'
+  | 'detachedPdf'
+  | 'focusMode'
 
 const getActiveLayoutOption = ({
   pdfLayout,
@@ -45,7 +53,6 @@ const getActiveLayoutOption = ({
   if (pdfLayout === 'sideBySide') {
     return 'sideBySide'
   }
-
   return null
 }
 
@@ -73,7 +80,7 @@ const LayoutDropdownItem = ({
   }
 
   return (
-    <DropdownItem
+    <OLDropdownItem
       active={active}
       aria-current={active}
       disabled={disabled}
@@ -83,7 +90,7 @@ const LayoutDropdownItem = ({
       className={classNames({ 'dropdown-item-wide': isMac })}
     >
       {children}
-    </DropdownItem>
+    </OLDropdownItem>
   )
 }
 
@@ -93,12 +100,14 @@ const shortcuts: Record<LayoutOption, string[] | null> = isMac
       pdfOnly: ['⌃', '⌘', '→'],
       sideBySide: ['⌃', '⌘', '↓'],
       detachedPdf: ['⌃', '⌘', '↑'],
+      focusMode: ['⌘', '⇧', 'M'],
     }
   : {
       editorOnly: null,
       pdfOnly: null,
       sideBySide: null,
       detachedPdf: null,
+      focusMode: ['Ctrl', 'Shift', 'M'],
     }
 
 export default function ChangeLayoutOptions() {
@@ -109,9 +118,13 @@ export default function ChangeLayoutOptions() {
     pdfLayout,
     handleChangeLayout,
     handleDetach,
+    focusMode,
+    setFocusMode,
   } = useLayoutContext()
 
   const { t } = useTranslation()
+  const { sendEvent } = useEditorAnalytics()
+  const focusModeEnabled = useFeatureFlag('focus-mode')
 
   const detachable = 'BroadcastChannel' in window
 
@@ -125,7 +138,7 @@ export default function ChangeLayoutOptions() {
 
   return (
     <>
-      <DropdownHeader>{t('layout_options')}</DropdownHeader>
+      <OLDropdownHeader>{t('layout_options')}</OLDropdownHeader>
       <LayoutDropdownItem
         onClick={() => handleChangeLayout('sideBySide')}
         active={activeLayoutOption === 'sideBySide'}
@@ -168,6 +181,24 @@ export default function ChangeLayoutOptions() {
       >
         {t('open_pdf_in_separate_tab')}
       </LayoutDropdownItem>
+      {focusModeEnabled && (
+        <>
+          <OLDropdownDivider />
+          <LayoutDropdownItem
+            onClick={() => {
+              setFocusMode(!focusMode)
+              sendEvent('focus-mode-toggle', { focusMode: !focusMode })
+            }}
+            active={focusMode}
+            leadingIcon="crop_free"
+            trailingIcon={
+              shortcuts.focusMode && <Shortcut keys={shortcuts.focusMode} />
+            }
+          >
+            {t('focus_mode')}
+          </LayoutDropdownItem>
+        </>
+      )}
     </>
   )
 }

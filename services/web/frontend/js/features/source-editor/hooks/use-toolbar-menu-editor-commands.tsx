@@ -101,6 +101,7 @@ export const useToolbarMenuBarEditorCommands = () => {
        ************************************/
       {
         id: 'insert-inline-math',
+        menuLabel: t('inline_math'),
         label: t('inline_math'),
         handler: () => {
           commands.wrapInInlineMath(view)
@@ -109,6 +110,7 @@ export const useToolbarMenuBarEditorCommands = () => {
       },
       {
         id: 'insert-display-math',
+        menuLabel: t('display_math'),
         label: t('display_math'),
         handler: () => {
           commands.wrapInDisplayMath(view)
@@ -116,14 +118,16 @@ export const useToolbarMenuBarEditorCommands = () => {
         },
       },
       {
-        label: t('upload_from_computer'),
+        menuLabel: t('upload_from_computer'),
+        label: t('figure_from_computer'),
         id: 'insert-figure-from-computer',
         handler: () => {
           openFigureModal(FigureModalSource.FILE_UPLOAD)
         },
       },
       {
-        label: t('from_project_files'),
+        menuLabel: t('from_project_files'),
+        label: t('figure_from_project_files'),
         id: 'insert-figure-from-project-files',
         handler: () => {
           openFigureModal(FigureModalSource.FILE_TREE)
@@ -144,7 +148,8 @@ export const useToolbarMenuBarEditorCommands = () => {
     }
     return [
       {
-        label: t('from_another_project'),
+        menuLabel: t('from_another_project'),
+        label: t('figure_from_another_project'),
         id: 'insert-figure-from-another-project',
         handler: () => {
           openFigureModal(FigureModalSource.OTHER_PROJECT)
@@ -173,7 +178,8 @@ export const useToolbarMenuBarEditorCommands = () => {
     }
     return [
       {
-        label: t('from_url'),
+        menuLabel: t('from_url'),
+        label: t('figure_from_url'),
         id: 'insert-figure-from-url',
         handler: () => {
           openFigureModal(FigureModalSource.FROM_URL)
@@ -232,7 +238,8 @@ export const useToolbarMenuBarEditorCommands = () => {
       },
       {
         id: 'comment',
-        label: t('comment'),
+        menuLabel: t('comment'),
+        label: t('add_comment'),
         handler: () => {
           commands.addComment('toolbar')
         },

@@ -8,7 +8,7 @@ import getMeta from '@/utils/meta'
 import { populateEditorRedesignSegmentation } from '@/shared/hooks/use-editor-analytics'
 import CompileTimeoutPaywallModal from '@/features/pdf-preview/components/compile-timeout-paywall-modal'
 import { isSplitTestEnabled } from '@/utils/splitTestUtils'
-import { useFeatureFlag } from '@/shared/context/split-test-context'
+import { useUserContext } from '@/shared/context/user-context'
 
 function TimeoutUpgradePromptNew() {
   const { isProjectOwner } = useDetachCompileContext()
@@ -61,7 +61,12 @@ const CompileTimeout = memo(function CompileTimeout({
   isCompileTimeoutTargetPlansEnabled,
 }: CompileTimeoutProps) {
   const { t } = useTranslation()
-  const plans2026 = useFeatureFlag('plans-2026-phase-1')
+  const user = useUserContext()
+
+  let ctaLabel = user.allowedFreeTrial
+    ? t('start_free_trial')
+    : t('subscribe_now')
+
   const extraSearchParams = useMemo(() => {
     return {
       itm_content: 'new-editor',
@@ -94,11 +99,7 @@ const CompileTimeout = memo(function CompileTimeout({
             {isProjectOwner ? (
               <p>
                 <strong>{t('upgrade_for_more_compile_time')}</strong>{' '}
-                {plans2026
-                  ? t('plus_additional_collaborators_and_more')
-                  : t(
-                      'plus_additional_collaborators_document_history_track_changes_and_more'
-                    )}
+                {t('plus_additional_collaborators_and_more')}
               </p>
             ) : (
               <Trans
@@ -119,7 +120,7 @@ const CompileTimeout = memo(function CompileTimeout({
                   extraSearchParams={extraSearchParams}
                   handleClick={handleFreeTrialClick}
                 >
-                  {t('start_free_trial_without_exclamation')}
+                  {ctaLabel}
                 </StartFreeTrialButton>
               </p>
             )}

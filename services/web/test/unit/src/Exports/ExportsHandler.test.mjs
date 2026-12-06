@@ -1,4 +1,4 @@
-import { expect, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import sinon from 'sinon'
 import { RequestFailedError } from '@overleaf/fetch-utils'
 import OError from '@overleaf/o-error'
@@ -26,12 +26,6 @@ describe('ExportsHandler', function () {
     }
 
     vi.doMock('@overleaf/fetch-utils', () => ctx.fetchUtils)
-
-    vi.doMock('../../../../app/src/Features/Project/ProjectLocator', () => ({
-      default: (ctx.ProjectLocator = {
-        promises: {},
-      }),
-    }))
 
     vi.doMock(
       '../../../../app/src/Features/Project/ProjectRootDocManager',
@@ -174,12 +168,9 @@ describe('ExportsHandler', function () {
       ctx.ProjectHistoryHandler.promises.ensureHistoryExistsForProject = sinon
         .stub()
         .resolves()
-      ctx.ProjectLocator.promises.findRootDoc = sinon
-        .stub()
-        .resolves({ element: null, path: { fileSystem: 'main.tex' } })
       ctx.ProjectRootDocManager.promises.ensureRootDocumentIsValid = sinon
         .stub()
-        .resolves()
+        .resolves({ rootResourcePath: 'main.tex' })
       ctx.UserGetter.promises.getUser = sinon.stub().resolves(ctx.user)
       ctx.ExportsHandler._requestVersion = sinon
         .stub()
@@ -305,9 +296,9 @@ describe('ExportsHandler', function () {
         let exportData
         beforeEach(async function (ctx) {
           ctx.project.rootDoc_id = null
-          ctx.ProjectLocator.promises.findRootDoc = sinon
+          ctx.ProjectRootDocManager.promises.ensureRootDocumentIsValid = sinon
             .stub()
-            .resolves({ path: { fileSystem: 'other.tex' } })
+            .resolves({ rootResourcePath: 'other.tex' })
           exportData = await ctx.ExportsHandler._buildExport(ctx.export_params)
         })
 
@@ -361,9 +352,9 @@ describe('ExportsHandler', function () {
         beforeEach(async function (ctx) {
           ctx.fakeDoc_id = '1a2b3c4d5e6f'
           ctx.project.rootDoc_id = ctx.fakeDoc_id
-          ctx.ProjectLocator.promises.findRootDoc = sinon
+          ctx.ProjectRootDocManager.promises.ensureRootDocumentIsValid = sinon
             .stub()
-            .resolves({ path: { fileSystem: 'other.tex' } })
+            .resolves({ rootResourcePath: 'other.tex' })
           exportData = await ctx.ExportsHandler._buildExport(ctx.export_params)
         })
 
@@ -412,9 +403,9 @@ describe('ExportsHandler', function () {
 
       describe('when no root doc can be identified', function () {
         beforeEach(function (ctx) {
-          ctx.ProjectLocator.promises.findRootDoc = sinon
+          ctx.ProjectRootDocManager.promises.ensureRootDocumentIsValid = sinon
             .stub()
-            .resolves({ element: null, path: null })
+            .resolves()
         })
 
         it('should return an error', async function (ctx) {
@@ -522,6 +513,7 @@ describe('ExportsHandler', function () {
       beforeEach(async function (ctx) {
         ctx.error_code = 422
         ctx.error_json = { status: ctx.error_code, message: 'nope' }
+        // fetch-utils exposes the response body as a string, not a parsed object
         ctx.fetchUtils.fetchJson = sinon
           .stub()
           .rejects(
@@ -529,7 +521,7 @@ describe('ExportsHandler', function () {
               new URL('/api/v1/overleaf/exports', ctx.settings.apis.v1.url),
               {},
               { status: ctx.error_code },
-              ctx.error_json
+              JSON.stringify(ctx.error_json)
             )
           )
 
@@ -540,12 +532,11 @@ describe('ExportsHandler', function () {
         }
       })
 
-      it('should throw with an error containing the response to forward', function (ctx) {
+      it('should throw with an error containing the parsed response to forward', function (ctx) {
         expect(response).to.be.undefined
-        expect(OError.getFullInfo(error)).to.have.property(
-          'forwardResponse',
-          ctx.error_json
-        )
+        expect(OError.getFullInfo(error))
+          .to.have.property('forwardResponse')
+          .that.deep.equals(ctx.error_json)
       })
     })
   })

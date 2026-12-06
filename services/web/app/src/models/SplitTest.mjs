@@ -40,6 +40,24 @@ const BadgeInfoSchema = new Schema(
   { _id: false }
 )
 
+const LabsSuccessNotificationSchema = new Schema(
+  {
+    content: {
+      type: String,
+      required: false,
+    },
+    buttonLabel: {
+      type: String,
+      required: false,
+    },
+    buttonUrl: {
+      type: String,
+      required: false,
+    },
+  },
+  { _id: false }
+)
+
 const VariantSchema = new Schema(
   {
     name: {
@@ -162,6 +180,10 @@ export const SplitTestSchema = new Schema(
       type: String,
       required: false,
     },
+    customerIoEnabled: {
+      type: Boolean,
+      required: false,
+    },
     archived: {
       type: Boolean,
       required: false,
@@ -185,6 +207,18 @@ export const SplitTestSchema = new Schema(
     },
     labsIcon: {
       type: String,
+      required: false,
+    },
+    labsSuccessNotification: {
+      type: LabsSuccessNotificationSchema,
+      required: false,
+    },
+    // When set, only users with a premium compile group can see this
+    // experiment on the Labs page or opt into it. Left unset rather than
+    // defaulted to false, so split tests that never use it don't carry a
+    // labs-only field.
+    labsRequirePremiumCompiles: {
+      type: Boolean,
       required: false,
     },
   },

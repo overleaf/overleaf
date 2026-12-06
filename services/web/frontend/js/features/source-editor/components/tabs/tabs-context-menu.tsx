@@ -2,10 +2,11 @@ import { useEffect, useRef } from 'react'
 import ReactDOM from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import {
-  Dropdown,
-  DropdownItem,
-  DropdownMenu,
-} from '@/shared/components/dropdown/dropdown-menu'
+  OLDropdown,
+  OLDropdownDivider,
+  OLDropdownItem,
+  OLDropdownMenu,
+} from '@/shared/components/ol/ol-dropdown-menu'
 import { useTabsContext } from '@/features/ide-react/context/tabs-context'
 
 export function TabsContextMenu() {
@@ -14,6 +15,7 @@ export function TabsContextMenu() {
     tabs,
     closeTab,
     closeOtherTabs,
+    closeToRight,
     contextMenuTarget,
     setContextMenuTarget,
   } = useTabsContext()
@@ -71,17 +73,16 @@ export function TabsContextMenu() {
     <div
       ref={menuRef}
       style={{ top: contextMenuTarget.top, left: contextMenuTarget.left }}
-      // TODO ide-redesign-cleanup: remove 'ide-redesign-main' class when old editor is removed
-      className="context-menu ide-redesign-main"
+      className="context-menu"
     >
-      <Dropdown
+      <OLDropdown
         show
         drop="down"
         onKeyDown={handleKeyDown}
         onToggle={handleToggle}
       >
-        <DropdownMenu className="dropdown-menu-sm-width" tabIndex={-1}>
-          <DropdownItem
+        <OLDropdownMenu className="dropdown-menu-sm-width" tabIndex={-1}>
+          <OLDropdownItem
             disabled={tabs.length <= 1}
             as="button"
             onClick={() => {
@@ -89,9 +90,9 @@ export function TabsContextMenu() {
               close()
             }}
           >
-            {t('close_tab')}
-          </DropdownItem>
-          <DropdownItem
+            {t('close')}
+          </OLDropdownItem>
+          <OLDropdownItem
             disabled={tabs.length <= 1}
             as="button"
             onClick={() => {
@@ -99,10 +100,39 @@ export function TabsContextMenu() {
               close()
             }}
           >
-            {t('close_others')}
-          </DropdownItem>
-        </DropdownMenu>
-      </Dropdown>
+            {t('close_other_tabs')}
+          </OLDropdownItem>
+          <OLDropdownItem
+            disabled={tabs[tabs.length - 1]?.id === contextMenuTarget.tabId}
+            as="button"
+            onClick={() => {
+              closeToRight(contextMenuTarget.tabId)
+              close()
+            }}
+          >
+            {t('close_tabs_to_the_right')}
+          </OLDropdownItem>
+          <OLDropdownDivider />
+          <OLDropdownItem
+            as="button"
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent('ui.toggle-settings', { detail: true })
+              )
+              // focus the tab setting
+              window.dispatchEvent(
+                new CustomEvent('ui.focus-setting', {
+                  detail: 'editorTabs',
+                })
+              )
+              close()
+            }}
+            leadingIcon="settings"
+          >
+            {t('tab_settings')}
+          </OLDropdownItem>
+        </OLDropdownMenu>
+      </OLDropdown>
     </div>,
     document.body
   )

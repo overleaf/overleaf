@@ -12,13 +12,13 @@ const refProviderSettingsSchema = {
   groups: {
     type: [
       {
+        _id: false,
         id: { type: String },
       },
     ],
     default: [],
   },
   disablePersonalLibrary: { type: Boolean, default: false },
-  migrated: { type: Boolean, default: false },
 }
 
 export const UserSchema = new Schema(
@@ -105,10 +105,12 @@ export const UserSchema = new Schema(
       fontFamily: { type: String },
       lineHeight: { type: String },
       mathPreview: { type: Boolean, default: true },
-      breadcrumbs: { type: Boolean, default: true },
+      breadcrumbs: { type: Boolean, default: false },
+      editorTabs: { type: Boolean, default: true },
       nonBlinkingCursor: { type: Boolean, default: false },
       referencesSearchMode: { type: String, default: 'advanced' }, // 'advanced' or 'simple'
       darkModePdf: { type: Boolean, default: false },
+      floatingMenu: { type: Boolean, default: true },
       zotero: refProviderSettingsSchema,
       mendeley: refProviderSettingsSchema,
       papers: refProviderSettingsSchema,
@@ -152,11 +154,11 @@ export const UserSchema = new Schema(
         type: Boolean,
         default: Settings.defaultFeatures.symbolPalette,
       },
-      aiErrorAssistant: {
-        type: Boolean,
-        default: false,
-      },
       aiUsageQuota: { type: String, default: 'basic' },
+      offlineMode: {
+        type: Boolean,
+        default: Settings.defaultFeatures.offlineMode,
+      },
     },
     featuresOverrides: [
       {
@@ -169,8 +171,6 @@ export const UserSchema = new Schema(
         expiresAt: { type: Date },
         note: { type: String },
         features: {
-          // todo: quota clean-up: remove aiErrorAssistant
-          aiErrorAssistant: { type: Boolean },
           aiUsageQuota: { type: String },
           collaborators: { type: Number },
           versioning: { type: Boolean },
@@ -186,6 +186,7 @@ export const UserSchema = new Schema(
           zotero: { type: Boolean },
           referencesSearch: { type: Boolean },
           symbolPalette: { type: Boolean },
+          offlineMode: { type: Boolean },
         },
       },
     ],
@@ -220,7 +221,7 @@ export const UserSchema = new Schema(
     },
     alphaProgram: { type: Boolean, default: false }, // experimental features
     betaProgram: { type: Boolean, default: false },
-    labsProgram: { type: Boolean, default: false },
+    labsProgram: { type: Boolean, default: false, required: true },
     labsExperiments: { type: Array, default: [] },
     overleaf: {
       id: { type: Number },
@@ -238,11 +239,15 @@ export const UserSchema = new Schema(
     },
     onboardingEmailSentAt: { type: Date },
     splitTests: Schema.Types.Mixed,
-    analyticsId: { type: String },
+    analyticsId: { type: String, required: true },
     completedTutorials: Schema.Types.Mixed,
     suspended: { type: Boolean },
     dsMobileApp: {
       subscribed: { type: Boolean },
+    },
+    stripeCustomerIds: {
+      us: { type: String },
+      uk: { type: String },
     },
   },
   { minimize: false }

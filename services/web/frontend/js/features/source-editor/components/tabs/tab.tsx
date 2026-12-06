@@ -21,11 +21,13 @@ import {
   TAB_USER_EDIT_EVENT,
   tabsEvents,
 } from '@/features/source-editor/extensions/tabs-listener'
+import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stalled'
 
 type TabProps = {
   tab: EditorFileTab
   openTab: (id: string) => void
   closeTab: (id: string) => void
+  canCloseTab: boolean
   makeTabPermanent: (id: string) => void
   openContextMenu: (
     coords: { top: number; left: number },
@@ -56,6 +58,7 @@ export const Tab = memo(function Tab({
   tab,
   openTab,
   closeTab,
+  canCloseTab,
   makeTabPermanent,
   openContextMenu,
   closeContextMenu,
@@ -63,6 +66,7 @@ export const Tab = memo(function Tab({
   onTabDrop,
 }: TabProps) {
   const { t } = useTranslation()
+  const isDisabledDueToNetworkStall = useIsNetworkStalled()
   const tabRef = useRef<HTMLDivElement>(null)
 
   const [dropTargetPosition, setDropTargetPosition] = useState<
@@ -98,6 +102,9 @@ export const Tab = memo(function Tab({
   const onDragLeave = useCallback(
     (e: React.DragEvent) => {
       e.stopPropagation()
+      if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        return
+      }
       throttledOnDragOver.cancel()
       setDropTargetPosition(null)
     },
@@ -130,20 +137,20 @@ export const Tab = memo(function Tab({
 
   const onClick = useCallback(
     (e: React.MouseEvent) => {
-      if (e.button === 0) {
+      if (e.button === 0 && !isDisabledDueToNetworkStall) {
         openTab(tab.id)
       }
     },
-    [openTab, tab]
+    [openTab, tab, isDisabledDueToNetworkStall]
   )
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (e.code === 'Enter') {
+      if (e.key === 'Enter' && !isDisabledDueToNetworkStall) {
         openTab(tab.id)
       }
     },
-    [openTab, tab]
+    [openTab, tab, isDisabledDueToNetworkStall]
   )
 
   const onCloseClick = useCallback(
@@ -208,6 +215,7 @@ export const Tab = memo(function Tab({
       onDoubleClick={onDoubleClick}
       role="tab"
       aria-selected={isSelected}
+      aria-disabled={isDisabledDueToNetworkStall}
       key={tab.id}
       onClick={onClick}
       onMouseUp={onMouseUp}
@@ -220,20 +228,24 @@ export const Tab = memo(function Tab({
         'tab-drop-left': dropTargetPosition === 'left',
         'tab-drop-right': dropTargetPosition === 'right',
         'tab-temporary': tab.lifetime === 'temporary',
+        'tab-disabled': isDisabledDueToNetworkStall,
       })}
     >
-      <span className="editor-file-tab-icon">
-        <FileTreeIcon isLinkedFile={tab.isLinkedFile} name={tab.name} />
-      </span>
-      <div className="editor-file-tab-path">&lrm;{tab.displayPath}</div>
-      <div className="editor-file-tab-action">
-        <button
-          onClick={onCloseClick}
-          className="editor-file-tab-close-action"
-          aria-label={t('close_tab')}
-        >
-          <MaterialIcon type="close" />
-        </button>
+      <div className="editor-file-tab-content">
+        <span className="editor-file-tab-icon">
+          <FileTreeIcon isLinkedFile={tab.isLinkedFile} name={tab.name} />
+        </span>
+        <div className="editor-file-tab-path">&lrm;{tab.displayPath}</div>
+        <div className="editor-file-tab-action">
+          <button
+            onClick={onCloseClick}
+            disabled={!canCloseTab}
+            className="editor-file-tab-close-action"
+            aria-label={t('close')}
+          >
+            <MaterialIcon type="close" />
+          </button>
+        </div>
       </div>
     </div>
   )

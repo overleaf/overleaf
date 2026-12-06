@@ -16,6 +16,9 @@ import {
   useCommandRegistry,
 } from '@/features/ide-react/context/command-registry-context'
 import { closeContextMenuEffect } from '../extensions/context-menu'
+import { useEditorManagerContext } from '@/features/ide-react/context/editor-manager-context'
+import { useFileTreePathContext } from '@/features/file-tree/contexts/file-tree-path'
+import { useContextMenuCommandDefinition } from './use-command-definitions'
 import * as commands from '../extensions/toolbar/commands'
 import {
   cutSelection,
@@ -32,6 +35,8 @@ import {
   ContextMenuItemSegmentation,
 } from '../utils/context-menu-analytics'
 import { isCursorOnEmptyLine } from '../utils/is-cursor-on-empty-line'
+import { selectAll } from '@codemirror/commands'
+import { useTrackedChangesActions } from '@/features/review-panel/hooks/use-tracked-changes-actions'
 
 export const useContextMenuItems = () => {
   const view = useCodeMirrorViewContext()
@@ -45,6 +50,7 @@ export const useContextMenuItems = () => {
     changeLayout,
     pdfLayout,
     view: ideView,
+    focusMode,
   } = useLayoutContext()
   const visualPreviewEnabled = useFeatureFlag('visual-preview')
   const { t } = useTranslation()
@@ -54,6 +60,11 @@ export const useContextMenuItems = () => {
   const { setUpgradeTrackChangesModal } = useEditorContext()
   const trackingChangesMode = useTrackingChangesMode()
   const isReview = trackingChangesMode === 'review'
+  const { changesInSelection, acceptChangesHandler, rejectChangesHandler } =
+    useTrackedChangesActions()
+  const { openDocWithId } = useEditorManagerContext()
+  const { findEntityByPath } = useFileTreePathContext()
+  const { commandName, commandDefinition } = useContextMenuCommandDefinition()
 
   const closeMenu = useCallback(() => {
     view.dispatch({ effects: closeContextMenuEffect.of(null) })
@@ -144,6 +155,9 @@ export const useContextMenuItems = () => {
       return result
     }
   )
+  const handleSelectAll = wrapForContextMenu('select-all', () =>
+    selectAll(view)
+  )
   const handleDelete = wrapForContextMenu('delete', () =>
     commands.deleteSelection(view)
   )
@@ -169,6 +183,30 @@ export const useContextMenuItems = () => {
     return true
   })
 
+  const handleAcceptChanges = wrapForContextMenu('accept-changes', () => {
+    acceptChangesHandler()
+    return true
+  })
+
+  const handleRejectChanges = wrapForContextMenu('reject-changes', () => {
+    rejectChangesHandler()
+    return true
+  })
+
+  const handleJumpToDefinition = wrapForContextMenu(
+    'jump-to-definition',
+    () => {
+      if (!commandDefinition) {
+        return true
+      }
+      const result = findEntityByPath(commandDefinition.path)
+      if (result?.type === 'doc') {
+        openDocWithId(result.entity._id, { gotoOffset: commandDefinition.pos })
+      }
+      return true
+    }
+  )
+
   // Sync-to-PDF is special: it needs to wait for async completion before closing
   const handleSyncToPdf = useCallback(() => {
     // Switch to split view only when in editor-only mode with non-detached PDF
@@ -184,10 +222,14 @@ export const useContextMenuItems = () => {
       method: 'editor-context-menu',
       direction: 'code-location-in-pdf',
     })
-    requestedPdfSyncRef.current = true
-    syncToPdf()
-    view.focus()
-  }, [syncToPdf, view, changeLayout, isEditorOnly])
+
+    if (syncToPdf()) {
+      requestedPdfSyncRef.current = true
+      view.focus()
+    } else {
+      closeMenu()
+    }
+  }, [syncToPdf, view, changeLayout, isEditorOnly, closeMenu])
 
   return {
     closeMenu,
@@ -224,6 +266,13 @@ export const useContextMenuItems = () => {
         shortcut: inVisualMode ? getShortcut('paste-special') : undefined,
       },
       {
+        label: t('select_all'),
+        handler: handleSelectAll,
+        disabled: false,
+        show: true,
+        shortcut: getShortcut('select-all'),
+      },
+      {
         label: t('delete'),
         handler: handleDelete,
         disabled: !hasSelection,
@@ -239,6 +288,14 @@ export const useContextMenuItems = () => {
         shortcut: undefined,
       },
       {
+        label: t('jump_to_command_definition'),
+        handler: handleJumpToDefinition,
+        disabled: !commandDefinition,
+        separatorAbove: !jumpToLocationInPdfEnabled,
+        show: Boolean(commandName),
+        shortcut: undefined,
+      },
+      {
         label: wantTrackChanges ? t('back_to_editing') : t('suggest_edits'),
         handler: handleToggleTrackChanges,
         disabled: false,
@@ -250,8 +307,22 @@ export const useContextMenuItems = () => {
         label: t('comment'),
         handler: handleComment,
         disabled: isCursorOnEmptyLine(state),
-        show: permissions.comment,
+        show: permissions.comment && !focusMode,
         shortcut: getShortcut('insert-comment'),
+      },
+      {
+        label: t('accept_selected_changes'),
+        handler: handleAcceptChanges,
+        disabled: false,
+        show: permissions.write && changesInSelection.length > 0,
+        shortcut: undefined,
+      },
+      {
+        label: t('reject_selected_changes'),
+        handler: handleRejectChanges,
+        disabled: false,
+        show: permissions.write && changesInSelection.length > 0,
+        shortcut: undefined,
       },
     ].filter(item => item.show),
   }

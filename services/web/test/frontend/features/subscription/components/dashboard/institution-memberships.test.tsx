@@ -12,6 +12,7 @@ const memberships: Institution[] = [
     id: 9258,
     name: 'Test University',
     commonsAccount: true,
+    enterpriseCommons: false,
     isUniversity: true,
     confirmed: true,
     ssoBeta: false,
@@ -23,6 +24,7 @@ const memberships: Institution[] = [
     id: 9259,
     name: 'Example Institution',
     commonsAccount: true,
+    enterpriseCommons: false,
     isUniversity: true,
     confirmed: true,
     ssoBeta: false,
@@ -53,6 +55,25 @@ describe('<InstitutionMemberships />', function () {
     )
     expect(elements[1].textContent).to.equal(
       'You are on our Commons plan as a confirmed member of Example Institution'
+    )
+  })
+
+  it('renders the Commons AI label when the institution has writefull commons', function () {
+    const commonsAIMemberships: Institution[] = [
+      { ...memberships[0], writefullCommonsAccount: true },
+    ]
+    renderWithSubscriptionDashContext(<InstitutionMemberships />, {
+      metaTags: [
+        {
+          name: 'ol-currentInstitutionsWithLicence',
+          value: commonsAIMemberships,
+        },
+      ],
+    })
+
+    const element = screen.getByText('You are on our', { exact: false })
+    expect(element.textContent).to.equal(
+      'You are on our Commons AI plan as a confirmed member of Test University'
     )
   })
 

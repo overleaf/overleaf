@@ -1,8 +1,8 @@
 import {
-  DropdownDivider,
-  DropdownHeader,
-  DropdownItem,
-} from '@/shared/components/dropdown/dropdown-menu'
+  OLDropdownDivider,
+  OLDropdownHeader,
+  OLDropdownItem,
+} from '@/shared/components/ol/ol-dropdown-menu'
 import { MenuBar } from '@/shared/components/menu-bar/menu-bar'
 import { MenuBarDropdown } from '@/shared/components/menu-bar/menu-bar-dropdown'
 import { MenuBarOption } from '@/shared/components/menu-bar/menu-bar-option'
@@ -17,19 +17,25 @@ import CommandDropdown, {
   MenuStructure,
 } from './command-dropdown'
 import { useRailContext } from '../../context/rail-context'
+import useIsNetworkStalled from '@/features/ide-react/hooks/use-is-network-stalled'
 import WordCountModal from '@/features/word-count-modal/components/word-count-modal'
 import { isSplitTestEnabled } from '@/utils/splitTestUtils'
 import { useDetachCompileContext as useCompileContext } from '@/shared/context/detach-compile-context'
-import { useProjectSettingsContext } from '@/features/editor-left-menu/context/project-settings-context'
+import { useProjectSettingsContext } from '@/features/ide-settings/context/project-settings-context'
 import getMeta from '@/utils/meta'
 import EditorCloneProjectModalWrapper from '@/features/clone-project-modal/components/editor-clone-project-modal-wrapper'
 import useOpenProject from '@/shared/hooks/use-open-project'
 import importOverleafModules from '../../../../../macros/import-overleaf-module.macro'
+import ReviewModeOptions from './review-mode-options'
 
 const menubarExtraComponents = importOverleafModules(
   'menubarExtraComponents'
 ) as {
   import: { default: ElementType }
+}[]
+
+const insertMenuSections = importOverleafModules('insertMenuSections') as {
+  import: { default: MenuSectionStructure[] }
 }[]
 
 export const ToolbarMenuBar = () => {
@@ -38,6 +44,7 @@ export const ToolbarMenuBar = () => {
   const { setView, view } = useLayoutContext()
   const { pdfUrl } = useCompileContext()
   const wordCountEnabled = pdfUrl || isSplitTestEnabled('word-count-client')
+  const isDisabledDueToNetworkStall = useIsNetworkStalled()
   const [showWordCountModal, setShowWordCountModal] = useState(false)
   const [showCloneProjectModal, setShowCloneProjectModal] = useState(false)
   const openProject = useOpenProject()
@@ -51,6 +58,7 @@ export const ToolbarMenuBar = () => {
       {
         type: 'command',
         label: t('show_version_history'),
+        disabled: isDisabledDueToNetworkStall,
         handler: () => {
           setView(view === 'history' ? 'editor' : 'history')
         },
@@ -68,14 +76,14 @@ export const ToolbarMenuBar = () => {
       {
         type: 'command',
         label: t('make_a_copy'),
-        disabled: anonymous,
+        disabled: anonymous || isDisabledDueToNetworkStall,
         handler: () => {
           setShowCloneProjectModal(true)
         },
         id: 'copy_project',
       },
     ],
-    [t, setView, view, wordCountEnabled, anonymous]
+    [t, setView, view, wordCountEnabled, anonymous, isDisabledDueToNetworkStall]
   )
   const fileMenuStructure: MenuStructure = useMemo(
     () => [
@@ -96,6 +104,7 @@ export const ToolbarMenuBar = () => {
               'download-pdf',
               'export-as-docx',
               'export-as-markdown',
+              'export-as-html',
             ],
           },
         ],
@@ -153,6 +162,9 @@ export const ToolbarMenuBar = () => {
         id: 'insert-comment',
         children: ['comment'],
       },
+      ...insertMenuSections.flatMap(
+        ({ import: { default: sections } }) => sections
+      ),
     ],
     [t]
   )
@@ -194,17 +206,37 @@ export const ToolbarMenuBar = () => {
       id: 'pdf-controls',
       children: [
         'view-pdf-presentation-mode',
-        'view-pdf-zoom-in',
-        'view-pdf-zoom-out',
-        'view-pdf-fit-width',
-        'view-pdf-fit-height',
+        {
+          id: 'pdf-zoom-control-group',
+          title: t('pdf_zoom'),
+          children: [
+            'view-pdf-zoom-in',
+            'view-pdf-zoom-out',
+            'view-pdf-fit-width',
+            'view-pdf-fit-height',
+          ],
+        },
       ],
     }),
     [t]
   )
 
-  const { mathPreview, setMathPreview, breadcrumbs, setBreadcrumbs } =
-    useProjectSettingsContext()
+  const commandPaletteMenuSectionStructure: MenuSectionStructure = useMemo(
+    () => ({
+      id: 'command-palette-group',
+      children: ['command-palette'],
+    }),
+    []
+  )
+
+  const {
+    mathPreview,
+    setMathPreview,
+    breadcrumbs,
+    setBreadcrumbs,
+    editorTabs,
+    setEditorTabs,
+  } = useProjectSettingsContext()
 
   const toggleMathPreview = useCallback(() => {
     setMathPreview(!mathPreview)
@@ -213,6 +245,10 @@ export const ToolbarMenuBar = () => {
   const toggleBreadcrumbs = useCallback(() => {
     setBreadcrumbs(!breadcrumbs)
   }, [setBreadcrumbs, breadcrumbs])
+
+  const toggleEditorTabs = useCallback(() => {
+    setEditorTabs(!editorTabs)
+  }, [setEditorTabs, editorTabs])
 
   const { setActiveModal } = useRailContext()
   const openKeyboardShortcutsModal = useCallback(() => {
@@ -241,23 +277,36 @@ export const ToolbarMenuBar = () => {
           className="ide-redesign-toolbar-dropdown-toggle-subdued ide-redesign-toolbar-button-subdued"
         >
           <ChangeLayoutOptions />
-          <DropdownDivider />
-          <DropdownHeader>Editor settings</DropdownHeader>
+          <ReviewModeOptions />
+          <OLDropdownDivider />
+          <OLDropdownHeader>{t('editor_settings')}</OLDropdownHeader>
           <MenuBarOption
             eventKey="show_breadcrumbs"
             title={t('show_breadcrumbs')}
             leadingIcon={
-              breadcrumbs ? 'check' : <DropdownItem.EmptyLeadingIcon />
+              breadcrumbs ? 'check' : <OLDropdownItem.EmptyLeadingIcon />
             }
             onClick={toggleBreadcrumbs}
+          />
+          <MenuBarOption
+            eventKey="show_editor_tabs"
+            title={t('show_editor_tabs')}
+            leadingIcon={
+              editorTabs ? 'check' : <OLDropdownItem.EmptyLeadingIcon />
+            }
+            onClick={toggleEditorTabs}
           />
           <MenuBarOption
             eventKey="show_equation_preview"
             title={t('show_equation_preview')}
             leadingIcon={
-              mathPreview ? 'check' : <DropdownItem.EmptyLeadingIcon />
+              mathPreview ? 'check' : <OLDropdownItem.EmptyLeadingIcon />
             }
             onClick={toggleMathPreview}
+          />
+          <CommandSection
+            section={commandPaletteMenuSectionStructure}
+            includeDivider
           />
           <CommandSection
             section={pdfControlsMenuSectionStructure}
@@ -290,7 +339,7 @@ export const ToolbarMenuBar = () => {
           )}
           {showSupport && (
             <>
-              <DropdownDivider />
+              <OLDropdownDivider />
               <MenuBarOption
                 eventKey="contact_us"
                 title={t('contact_us')}

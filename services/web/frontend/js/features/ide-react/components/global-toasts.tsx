@@ -7,9 +7,9 @@ import importOverleafModules from '../../../../macros/import-overleaf-module.mac
 import { OLToastContainer } from '@/shared/components/ol/ol-toast-container'
 import clipboardToastGenerators from '@/features/source-editor/components/clipboard-toasts'
 import compositionToastGenerators from '@/features/source-editor/components/composition-toasts'
-import importDocumentFeedbackToastGenerators from '@/features/project-list/components/new-project-button/import-document-feedback-toast'
 import exportDocumentToastGenerators from '@/features/ide-react/components/toolbar/export-document-toasts'
-import pythonOutputToastGenerators from '@/features/ide-react/components/editor/python/python-output-toasts'
+import connectionRestoredToastGenerators from '@/features/ide-react/components/connection-restored-toast'
+import deepLinkToastGenerators from '@/features/ide-react/components/deep-link-toasts'
 
 const moduleGeneratorsImport = importOverleafModules('toastGenerators') as {
   import: { default: GlobalToastGeneratorEntry[] }
@@ -32,9 +32,9 @@ const GENERATOR_LIST: GlobalToastGeneratorEntry[] = [
   ...moduleGenerators.flat(),
   ...clipboardToastGenerators,
   ...compositionToastGenerators,
-  ...importDocumentFeedbackToastGenerators,
   ...exportDocumentToastGenerators,
-  ...pythonOutputToastGenerators,
+  ...connectionRestoredToastGenerators,
+  ...deepLinkToastGenerators,
 ]
 const GENERATOR_MAP: Map<string, GlobalToastGenerator> = new Map(
   GENERATOR_LIST.map(({ key, generator }) => [key, generator])

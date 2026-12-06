@@ -23,6 +23,7 @@ export type RailTabKey =
   | 'review-panel'
   | 'chat'
   | 'full-project-search'
+  | 'dimensions'
   | 'workbench'
 
 export type RailModalKey =
@@ -144,7 +145,7 @@ export const RailProvider: FC<React.PropsWithChildren> = ({ children }) => {
         if (
           (isMac ? event.metaKey : event.ctrlKey) &&
           event.shiftKey &&
-          event.code === 'KeyF'
+          event.key.toLowerCase() === 'f'
         ) {
           event.preventDefault()
           sendSearchEvent('search-open', {

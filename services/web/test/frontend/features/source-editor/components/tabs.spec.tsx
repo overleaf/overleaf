@@ -1,5 +1,6 @@
 import React, { FC, useEffect, useRef, useState } from 'react'
 import { EditorProviders } from '../../../helpers/editor-providers'
+import { makeEditorManagerProviderWithStaleDocs } from '../../ide-react/helpers/editor-manager-provider-with-stale-docs'
 import { TabsContainer } from '../../../../../frontend/js/features/source-editor/components/tabs/tabs-container'
 import {
   FileTreeDocumentFindResult,
@@ -10,7 +11,6 @@ import {
   EditorManagerContext,
 } from '@/features/ide-react/context/editor-manager-context'
 import { TAB_TRANSFER_TYPE } from '@/features/ide-react/context/tabs-context'
-import { useFileTreeOpenContext } from '@/features/ide-react/context/file-tree-open-context'
 import {
   EditorViewContext,
   useEditorViewContext,
@@ -18,6 +18,9 @@ import {
 import { EditorView } from '@codemirror/view'
 import { EditorState, Transaction } from '@codemirror/state'
 import { tabsListener } from '@/features/source-editor/extensions/tabs-listener'
+import ReviewPanelTabsHeaderPortal from '@/features/review-panel/components/review-panel-tabs-header-portal'
+import { FileTree } from '@/features/ide-react/components/file-tree'
+import { PROJECT_ID } from '../../../helpers/editor-providers'
 
 const DOC_IDS = {
   main: 'doc-main-id',
@@ -110,7 +113,15 @@ function makeEditorManagerProvider() {
       setIgnoringExternalUpdates: () => {},
       openDocWithId: cy.stub().as('openDocWithId').resolves(),
       openDoc: cy.stub().as('openDoc').resolves(),
-      openDocs: { awaitBufferedOps: cy.stub().resolves() } as any,
+      openDocs: {
+        awaitBufferedOps: cy.stub().resolves(),
+        unsavedDocs: () => [],
+        hasUnsavedChanges: () => false,
+        getUnsavedOpsSize: () => ({
+          pendingOpsLength: 0,
+          inflightOpsLength: 0,
+        }),
+      } as any,
       openFileWithId: cy.stub().as('openFileWithId'),
       openInitialDoc: cy.stub().resolves(),
       isLoading: false,
@@ -136,7 +147,7 @@ function makeEditorViewProvider() {
       const editorView = new EditorView({
         state: EditorState.create({
           extensions: [
-            tabsListener(),
+            tabsListener(true),
             EditorView.contentAttributes.of({
               'data-testid': 'mock-editor-view',
             }),
@@ -174,62 +185,25 @@ function RemoteChangeButton() {
   )
 }
 
-// Rendered inside the provider tree to call handleFileTreeSelect() when a
-// custom DOM event fires. Also triggers handleFileTreeInit() on mount.
-function FileSelectionDriver({
-  autoSelectEntity,
-}: {
-  autoSelectEntity?: FileTreeDocumentFindResult | FileTreeFileRefFindResult
-} = {}) {
-  const { handleFileTreeSelect, handleFileTreeInit } = useFileTreeOpenContext()
-  const initDone = useRef(false)
-
-  useEffect(() => {
-    if (!initDone.current) {
-      initDone.current = true
-      handleFileTreeInit()
-      if (autoSelectEntity) {
-        handleFileTreeSelect([autoSelectEntity])
-      }
-    }
-  }, [handleFileTreeInit, handleFileTreeSelect, autoSelectEntity])
-
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const { detail } = e as CustomEvent
-      handleFileTreeSelect([detail])
-    }
-    document.addEventListener('test:selectEntity', handler)
-    return () => {
-      document.removeEventListener('test:selectEntity', handler)
-    }
-  }, [handleFileTreeSelect])
-
-  return null
+function expandFolders(path: string[] = []) {
+  // path[0] is the root folder, so skip that one
+  path.slice(1).forEach(folderId => {
+    cy.get(`[data-file-id="${folderId}"] .file-tree-entity-button`).click()
+  })
 }
 
-// Dispatch a custom event to select an entity (simulates file-tree click).
-// Must be wrapped in cy.then() so it runs in the Cypress command queue.
+// Target rows by entity id rather than accessible name so that entities sharing
+// a name stay unambiguous.
 function selectEntity(
   entity: FileTreeDocumentFindResult | FileTreeFileRefFindResult
 ) {
-  document.dispatchEvent(
-    new CustomEvent('test:selectEntity', { detail: entity })
-  )
-  cy.findByRole('tab', { name: new RegExp(entity.entity.name) }).should('exist')
+  expandFolders(entity.path)
+  cy.get(`[data-file-id="${entity.entity._id}"]`).click()
+  cy.get(`[data-tab-id="${entity.entity._id}"]`).should('exist')
 }
 
 function selectDoc(id: string, path?: string[]) {
   selectEntity(makeDocEntity(id, DOC_NAMES[id], path))
-}
-
-function enableEditorTabs() {
-  cy.window().then(win => {
-    win.metaAttributesCache.set('ol-splitTestVariants', {
-      'editor-tabs': 'enabled',
-    })
-    win.metaAttributesCache.set('ol-labsExperiments', ['editor-tabs'])
-  })
 }
 
 describe('File Tabs', function () {
@@ -245,8 +219,9 @@ describe('File Tabs', function () {
           EditorViewProvider: makeEditorViewProvider(),
         }}
       >
-        <FileSelectionDriver />
         <TabsContainer />
+        <FileTree />
+        <ReviewPanelTabsHeaderPortal />
         <RemoteChangeButton />
       </EditorProviders>
     )
@@ -257,15 +232,21 @@ describe('File Tabs', function () {
     cy.interceptEvents()
     cy.interceptTutorials()
     cy.interceptCompile()
-    enableEditorTabs()
 
     // Clear persisted tab state from localStorage
     cy.window().then(win => {
       Object.keys(win.localStorage).forEach(key => {
-        if (key.startsWith('open-tabs:')) {
+        if (key.startsWith('open-tabs:') || key.startsWith('folder.')) {
           win.localStorage.removeItem(key)
         }
       })
+
+      // Pointing doc.open_id at a non-existent entity stops the file tree
+      // auto-selecting
+      win.localStorage.setItem(
+        `doc.open_id.${PROJECT_ID}`,
+        JSON.stringify('no-open-doc')
+      )
     })
     cy.window().then(win => {
       win.metaAttributesCache.set('ol-user', { id: 'user1' })
@@ -278,26 +259,13 @@ describe('File Tabs', function () {
 
   describe('Initial file selection', function () {
     it('automatically creates a tab for the initially opened file', function () {
-      // Re-mount with auto-selection of the root doc to simulate
-      // the file tree opening the initial document on startup
-      cy.mount(
-        <EditorProviders
-          rootFolder={defaultRootFolder as any}
-          rootDocId={DOC_IDS.main}
-          providers={{
-            EditorManagerProvider: makeEditorManagerProvider(),
-            EditorViewProvider: makeEditorViewProvider(),
-          }}
-        >
-          <FileSelectionDriver
-            autoSelectEntity={makeDocEntity(
-              DOC_IDS.intro,
-              DOC_NAMES[DOC_IDS.intro]
-            )}
-          />
-          <TabsContainer />
-        </EditorProviders>
-      )
+      cy.window().then(win => {
+        win.localStorage.setItem(
+          `doc.open_id.${PROJECT_ID}`,
+          JSON.stringify(DOC_IDS.intro)
+        )
+      })
+      mountTabs()
 
       cy.findByRole('tab', { name: /intro\.tex/ }).should('exist')
     })
@@ -427,6 +395,21 @@ describe('File Tabs', function () {
       )
     })
 
+    it('makes a temporary tab permanent on double-clicking its file tree entry', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+      cy.findByRole('tab', { name: /main\.tex/ }).should(
+        'have.class',
+        'tab-temporary'
+      )
+
+      cy.findByRole('treeitem', { name: 'main.tex' }).dblclick()
+
+      cy.findByRole('tab', { name: /main\.tex/ }).should(
+        'not.have.class',
+        'tab-temporary'
+      )
+    })
+
     it('opens a new tab as permanent when previewTabs is disabled', function () {
       mountTabs({ userSettings: { previewTabs: false } })
 
@@ -450,7 +433,7 @@ describe('File Tabs', function () {
 
       // Close intro
       cy.findByRole('tab', { name: /intro\.tex/ }).within(() => {
-        cy.findByRole('button', { name: 'Close tab' }).click()
+        cy.findByRole('button', { name: 'Close' }).click()
       })
 
       cy.findByRole('tab', { name: /intro\.tex/ }).should('not.exist')
@@ -461,14 +444,9 @@ describe('File Tabs', function () {
       cy.then(() => selectDoc(DOC_IDS.main))
       cy.findAllByRole('tab').should('have.length', 1)
 
-      // Attempt to close the only tab
       cy.findByRole('tab', { name: /main\.tex/ }).within(() => {
-        cy.findByRole('button', { name: 'Close tab' }).click()
+        cy.findByRole('button', { name: 'Close' }).should('be.disabled')
       })
-
-      // Tab must still exist
-      cy.findByRole('tab', { name: /main\.tex/ }).should('exist')
-      cy.findAllByRole('tab').should('have.length', 1)
     })
 
     it('switches to an adjacent tab when closing the currently active tab', function () {
@@ -481,7 +459,7 @@ describe('File Tabs', function () {
 
       // Close the currently selected tab (appendix — the last one selected)
       cy.findByRole('tab', { name: /appendix\.tex/ }).within(() => {
-        cy.findByRole('button', { name: 'Close tab' }).click()
+        cy.findByRole('button', { name: 'Close' }).click()
       })
 
       cy.findByRole('tab', { name: /appendix\.tex/ }).should('not.exist')
@@ -514,23 +492,27 @@ describe('File Tabs', function () {
       cy.findByRole('tab', { name: /intro\.tex/ }).rightclick()
 
       cy.findByRole('menu').should('exist')
-      cy.findByRole('menuitem', { name: 'Close tab' }).should('exist')
-      cy.findByRole('menuitem', { name: 'Close others' }).should('exist')
+      cy.findByRole('menuitem', { name: 'Close' }).should('exist')
+      cy.findByRole('menuitem', { name: 'Close other tabs' }).should('exist')
+      cy.findByRole('menuitem', { name: 'Close tabs to the right' }).should(
+        'exist'
+      )
+      cy.findByRole('menuitem', { name: 'Tab settings…' }).should('exist')
     })
 
-    it('closes the clicked tab via "Close tab"', function () {
+    it('closes the clicked tab via "Close"', function () {
       cy.then(() => selectDoc(DOC_IDS.main))
       cy.then(() => selectDoc(DOC_IDS.intro))
 
       cy.findByRole('tab', { name: /intro\.tex/ }).rightclick()
-      cy.findByRole('menuitem', { name: 'Close tab' }).click()
+      cy.findByRole('menuitem', { name: 'Close' }).click()
 
       cy.findByRole('tab', { name: /intro\.tex/ }).should('not.exist')
       cy.findByRole('tab', { name: /main\.tex/ }).should('exist')
       cy.findByRole('menu').should('not.exist')
     })
 
-    it('closes all other tabs via "Close others"', function () {
+    it('closes all other tabs via "Close other tabs"', function () {
       cy.then(() => selectDoc(DOC_IDS.main))
       cy.then(() => selectDoc(DOC_IDS.intro))
       cy.then(() => selectDoc(DOC_IDS.appendix))
@@ -538,7 +520,7 @@ describe('File Tabs', function () {
       cy.findAllByRole('tab').should('have.length', 3)
 
       cy.findByRole('tab', { name: /intro\.tex/ }).rightclick()
-      cy.findByRole('menuitem', { name: 'Close others' }).click()
+      cy.findByRole('menuitem', { name: 'Close other tabs' }).click()
 
       cy.findAllByRole('tab').should('have.length', 1)
       cy.findByRole('tab', { name: /intro\.tex/ }).should('exist')
@@ -551,26 +533,132 @@ describe('File Tabs', function () {
 
       // appendix is the currently active tab; close others from intro
       cy.findByRole('tab', { name: /intro\.tex/ }).rightclick()
-      cy.findByRole('menuitem', { name: 'Close others' }).click()
+      cy.findByRole('menuitem', { name: 'Close other tabs' }).click()
 
       cy.get('@openDocWithId').should('have.been.calledWith', DOC_IDS.intro)
     })
 
-    it('disables both items when only one tab is open', function () {
+    it('closes tabs to the right of the target via "Close tabs to the right"', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+      cy.then(() => selectDoc(DOC_IDS.intro))
+      cy.then(() => selectDoc(DOC_IDS.appendix))
+
+      cy.findAllByRole('tab').should('have.length', 3)
+
+      cy.findByRole('tab', { name: /intro\.tex/ }).rightclick()
+      cy.findByRole('menuitem', { name: 'Close tabs to the right' }).click()
+
+      cy.findAllByRole('tab').should('have.length', 2)
+      cy.findByRole('tab', { name: /main\.tex/ }).should('exist')
+      cy.findByRole('tab', { name: /intro\.tex/ }).should('exist')
+      cy.findByRole('tab', { name: /appendix\.tex/ }).should('not.exist')
+    })
+
+    it('navigates to the target tab when the active tab is closed to the right', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+      cy.then(() => selectDoc(DOC_IDS.intro))
+      cy.then(() => selectDoc(DOC_IDS.appendix))
+
+      // appendix is the active tab; closing to the right of intro removes it
+      cy.findByRole('tab', { name: /intro\.tex/ }).rightclick()
+      cy.findByRole('menuitem', { name: 'Close tabs to the right' }).click()
+
+      cy.get('@openDocWithId').should('have.been.calledWith', DOC_IDS.intro)
+    })
+
+    it('keeps the active tab selected when it is to the left of the target', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+      cy.then(() => selectDoc(DOC_IDS.intro))
+      cy.then(() => selectDoc(DOC_IDS.appendix))
+
+      // Re-select main so it becomes the active tab again (still at index 0)
+      cy.then(() => selectDoc(DOC_IDS.main))
+
+      // Closing to the right of intro removes appendix but not the active tab
+      cy.findByRole('tab', { name: /intro\.tex/ }).rightclick()
+      cy.findByRole('menuitem', { name: 'Close tabs to the right' }).click()
+
+      cy.findAllByRole('tab').should('have.length', 2)
+      cy.findByRole('tab', { name: /appendix\.tex/ }).should('not.exist')
+      cy.findByRole('tab', { name: /main\.tex/ }).should(
+        'have.attr',
+        'aria-selected',
+        'true'
+      )
+    })
+
+    it('disables the close actions when only one tab is open', function () {
       cy.then(() => selectDoc(DOC_IDS.main))
 
       cy.findByRole('tab', { name: /main\.tex/ }).rightclick()
 
-      cy.findByRole('menuitem', { name: 'Close tab' }).should(
+      cy.findByRole('menuitem', { name: 'Close' }).should(
         'have.attr',
         'aria-disabled',
         'true'
       )
-      cy.findByRole('menuitem', { name: 'Close others' }).should(
+      cy.findByRole('menuitem', { name: 'Close other tabs' }).should(
         'have.attr',
         'aria-disabled',
         'true'
       )
+      cy.findByRole('menuitem', { name: 'Close tabs to the right' }).should(
+        'have.attr',
+        'aria-disabled',
+        'true'
+      )
+    })
+
+    it('disables "Close tabs to the right" when the target is the last tab', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+      cy.then(() => selectDoc(DOC_IDS.intro))
+      cy.then(() => selectDoc(DOC_IDS.appendix))
+
+      // appendix is the rightmost tab, so there is nothing to close to its right
+      cy.findByRole('tab', { name: /appendix\.tex/ }).rightclick()
+
+      cy.findByRole('menuitem', { name: 'Close tabs to the right' }).should(
+        'have.attr',
+        'aria-disabled',
+        'true'
+      )
+      // The other actions remain enabled with more than one tab open
+      cy.findByRole('menuitem', { name: 'Close' }).should(
+        'not.have.attr',
+        'aria-disabled',
+        'true'
+      )
+      cy.findByRole('menuitem', { name: 'Close other tabs' }).should(
+        'not.have.attr',
+        'aria-disabled',
+        'true'
+      )
+    })
+
+    it('opens tab settings via "Tab settings…"', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+      cy.then(() => selectDoc(DOC_IDS.intro))
+
+      cy.window().then(win => {
+        cy.spy(win, 'dispatchEvent').as('dispatchEvent')
+      })
+
+      cy.findByRole('tab', { name: /intro\.tex/ }).rightclick()
+      cy.findByRole('menuitem', { name: 'Tab settings…' }).click()
+
+      // opens the settings modal...
+      cy.get('@dispatchEvent').should(
+        'have.been.calledWithMatch',
+        Cypress.sinon.match({ type: 'ui.toggle-settings', detail: true })
+      )
+      // ...and focuses the editorTabs setting
+      cy.get('@dispatchEvent').should(
+        'have.been.calledWithMatch',
+        Cypress.sinon.match({ type: 'ui.focus-setting', detail: 'editorTabs' })
+      )
+
+      // and the context menu closes
+      cy.findByRole('menu').should('not.exist')
     })
 
     it('closes the menu on Escape', function () {
@@ -631,7 +719,7 @@ describe('File Tabs', function () {
       cy.findByRole('tab', { name: /appendix\.tex/ }).rightclick({
         force: true,
       })
-      cy.findByRole('menuitem', { name: 'Close others' }).click()
+      cy.findByRole('menuitem', { name: 'Close other tabs' }).click()
 
       cy.findAllByRole('tab').should('have.length', 1)
       cy.findByRole('tab', { name: /appendix\.tex/ }).should('exist')
@@ -1040,33 +1128,110 @@ describe('File Tabs', function () {
       cy.findByRole('tab', { name: /appendix\.tex/ }).should('exist')
 
       cy.findByRole('tab', { name: /appendix\.tex/ }).within(() => {
-        cy.findByRole('button', { name: 'Close tab' }).click()
+        cy.findByRole('button', { name: 'Close' }).should('be.disabled')
       })
-
-      cy.findAllByRole('tab').should('have.length', 1)
-      cy.findByRole('tab', { name: /appendix\.tex/ }).should('exist')
     })
   })
 
-  describe('SplitTestBadge', function () {
-    it('renders the labs badge icon in the tabs container', function () {
+  describe('Review panel header', function () {
+    function toggleReviewPanel() {
       cy.window().then(win => {
-        win.metaAttributesCache.set('ol-splitTestInfo', {
-          'editor-tabs': {
-            phase: 'beta',
-            badgeInfo: {
-              url: '/beta/editor-tabs',
-              tooltipText: 'Editor tabs are in beta',
-            },
-          },
-        })
+        win.dispatchEvent(new win.CustomEvent('ui.toggle-review-panel'))
       })
+    }
 
-      mountTabs()
-
+    it('does not render the review panel header when the review panel is closed', function () {
       cy.then(() => selectDoc(DOC_IDS.main))
 
-      cy.get('.editor-tabs-labs-icon').should('exist')
+      cy.findByRole('heading', { name: 'Review' }).should('not.exist')
+    })
+
+    it('renders the review panel header inside the tabs container when the review panel is open', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+
+      toggleReviewPanel()
+
+      cy.get('.editor-tabs-container').within(() => {
+        cy.findByRole('heading', { name: 'Review' }).should('exist')
+      })
+    })
+
+    it('removes the review panel header when the review panel is closed again', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+
+      toggleReviewPanel()
+      cy.findByRole('heading', { name: 'Review' }).should('exist')
+
+      toggleReviewPanel()
+
+      cy.findByRole('heading', { name: 'Review' }).should('not.exist')
+    })
+  })
+
+  describe('Network stall', function () {
+    function mountWithStaleDocs() {
+      cy.then(() => {
+        const now = performance.now()
+        const openDocWithId = cy.stub().as('openDocWithId').resolves()
+        const openDoc = cy.stub().as('openDoc').resolves()
+        const openFileWithId = cy.stub().as('openFileWithId')
+        cy.mount(
+          <EditorProviders
+            rootFolder={defaultRootFolder as any}
+            rootDocId={DOC_IDS.main}
+            providers={{
+              EditorManagerProvider: makeEditorManagerProviderWithStaleDocs(
+                now - 11_000,
+                { openDocWithId, openDoc, openFileWithId }
+              ),
+              EditorViewProvider: makeEditorViewProvider(),
+            }}
+          >
+            <FileTree />
+            <TabsContainer />
+          </EditorProviders>
+        )
+      })
+    }
+
+    beforeEach(function () {
+      cy.clock()
+      cy.window().then(win => {
+        win.metaAttributesCache.set('ol-splitTestVariants', {
+          'intermittent-connection-improvements': 'enabled',
+        })
+      })
+      mountWithStaleDocs()
+    })
+
+    it('disables tabs when saving is stalled', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+      cy.tick(1000)
+      cy.findByRole('tab', { name: /main\.tex/ }).should(
+        'have.attr',
+        'aria-disabled',
+        'true'
+      )
+    })
+
+    it('does not switch the active tab when clicking a disabled tab', function () {
+      cy.then(() => selectDoc(DOC_IDS.main))
+      cy.then(() => selectDoc(DOC_IDS.intro))
+      cy.tick(1000)
+      cy.get('@openDocWithId').invoke('resetHistory')
+      cy.findByRole('tab', { name: /main\.tex/ }).click()
+      cy.get('@openDocWithId').should('not.have.been.called')
+    })
+
+    it('does not disable tabs when the feature flag is off', function () {
+      mountWithStaleDocs()
+      cy.then(() => selectDoc(DOC_IDS.main))
+      cy.tick(1000)
+      cy.findByRole('tab', { name: /main\.tex/ }).should(
+        'not.have.attr',
+        'aria-disabled',
+        'true'
+      )
     })
   })
 })

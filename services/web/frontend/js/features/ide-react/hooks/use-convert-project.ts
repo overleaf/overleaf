@@ -7,7 +7,6 @@ import {
   hideExportDocumentError,
   hidePreparingExportToast,
   showExportDocumentError,
-  showExportDocumentSuccess,
   showPreparingExportToast,
 } from '../components/toolbar/export-document-toasts'
 import { RootDocInfo } from '@/shared/hooks/use-root-doc'
@@ -16,7 +15,7 @@ import { OpenDocuments } from '../editor/open-documents'
 const SLOW_CONVERSION_THRESHOLD = 2000
 
 export default function useConvertProject(
-  type: 'docx' | 'markdown',
+  type: 'docx' | 'markdown' | 'html',
   openDocs: OpenDocuments,
   getRootDocInfo: () => RootDocInfo
 ) {
@@ -45,7 +44,6 @@ export default function useConvertProject(
       if (downloadUrl) {
         const url = new URL(downloadUrl, window.location.origin)
         location.assign(url.toString())
-        showExportDocumentSuccess(type)
       } else {
         showExportDocumentError()
       }

@@ -2,9 +2,9 @@
 import Settings from '@overleaf/settings'
 
 import PlansLocator from './PlansLocator.mjs'
+import { getLocalizedPlanPricing, getRoundedTwelfth } from './PriceVersions.mjs'
 import { isStandaloneAiAddOnPlanCode } from './AiHelper.mjs'
 import PaymentProviderEntities from './PaymentProviderEntities.mjs'
-import SubscriptionFormatters from './SubscriptionFormatters.mjs'
 import SubscriptionLocator from './SubscriptionLocator.mjs'
 import InstitutionsGetter from '../Institutions/InstitutionsGetter.mjs'
 import InstitutionsManager from '../Institutions/InstitutionsManager.mjs'
@@ -82,7 +82,11 @@ async function buildUsersSubscriptionViewModel(user, locale = 'en') {
       SubscriptionLocator.getMemberSubscriptions(user, cb)
     },
     managedGroupSubscriptions(cb) {
-      SubscriptionLocator.getManagedGroupSubscriptions(user, cb)
+      SubscriptionLocator.getManagedGroupSubscriptions(
+        user,
+        ['groupPolicy'],
+        cb
+      )
     },
     currentInstitutionsWithLicence(cb) {
       InstitutionsGetter.getCurrentInstitutionsWithLicence(
@@ -139,6 +143,14 @@ async function buildUsersSubscriptionViewModel(user, locale = 'en') {
         id => id.toString() === user._id.toString()
       )
 
+      const groupPolicy = group.groupPolicy
+        ? {
+            userCannotUseChat: group.groupPolicy.userCannotUseChat,
+            userCannotUseDropbox: group.groupPolicy.userCannotUseDropbox,
+            userCannotUseAIFeatures: group.groupPolicy.userCannotUseAIFeatures,
+          }
+        : undefined
+
       const groupDataForView = {
         _id: group._id,
         planCode: group.planCode,
@@ -146,6 +158,8 @@ async function buildUsersSubscriptionViewModel(user, locale = 'en') {
         teamName: group.teamName,
         admin_id: { _id: group.admin_id._id, email: group.admin_id.email },
         features: group.features,
+        managedUsersEnabled: !!group.managedUsersEnabled,
+        groupPolicy,
         userIsGroupMember,
       }
 
@@ -242,9 +256,9 @@ async function buildUsersSubscriptionViewModel(user, locale = 'en') {
       }
     })
     const totalLicenses = (plan.membersLimit || 0) + additionalLicenses
-    const isInTrial =
-      paymentRecord.subscription.trialPeriodEnd &&
-      paymentRecord.subscription.trialPeriodEnd.getTime() > Date.now()
+    const isInTrial = SubscriptionHelper.isInTrial(
+      paymentRecord.subscription.trialPeriodEnd
+    )
 
     let isEligibleForPause = false
     const commonPauseConditions =
@@ -287,17 +301,10 @@ async function buildUsersSubscriptionViewModel(user, locale = 'en') {
       additionalLicenses,
       addOns,
       totalLicenses,
-      nextPaymentDueAt: SubscriptionFormatters.formatDateTime(
-        paymentRecord.subscription.periodEnd
-      ),
-      nextPaymentDueDate: SubscriptionFormatters.formatDate(
-        paymentRecord.subscription.periodEnd
-      ),
+      periodEnd: paymentRecord.subscription.periodEnd,
       currency: paymentRecord.subscription.currency,
+      planPrice: paymentRecord.subscription.planPrice,
       state: paymentRecord.subscription.state,
-      trialEndsAtFormatted: SubscriptionFormatters.formatDateTime(
-        paymentRecord.subscription.trialPeriodEnd
-      ),
       trialEndsAt: paymentRecord.subscription.trialPeriodEnd,
       activeCoupons,
       accountEmail: paymentRecord.account.email,
@@ -517,37 +524,33 @@ function buildPlansList(currentPlan, isInTrial) {
     )
   }
 
-  result.studentAccounts = _.filter(
-    plans,
-    plan => plan.planCode.indexOf('student') !== -1
-  )
-
-  result.groupMonthlyPlans = _.filter(
-    plans,
-    plan => plan.groupPlan && !plan.annual
-  )
-
-  result.groupAnnualPlans = _.filter(
-    plans,
-    plan => plan.groupPlan && plan.annual
-  )
-
-  result.individualMonthlyPlans = _.filter(
-    plans,
-    plan =>
-      !plan.groupPlan &&
-      !plan.annual &&
-      plan.planCode !== 'personal' && // Prevent the personal plan from appearing on the change-plans page
-      plan.planCode.indexOf('student') === -1
-  )
-
-  result.individualAnnualPlans = _.filter(
-    plans,
-    plan =>
-      !plan.groupPlan && plan.annual && plan.planCode.indexOf('student') === -1
-  )
-
   return result
+}
+
+// Plan codes shown in the subscription dashboard "Change plan" modal,
+const CHANGE_PLAN_MODAL_PLAN_CODES = [
+  'student',
+  'student-annual',
+  'collaborator',
+  'collaborator-annual',
+  'professional',
+  'professional-annual',
+]
+
+/**
+ * The list price of a "Change plan" modal plan, in the given currency and at the
+ * given price version.
+ *
+ * @param {string} planCode
+ * @param {string} currency
+ * @param {import('../../../../types/subscription/plan').StripeLookupKeyVersion} priceVersion
+ * @returns {number|undefined} the price excluding tax
+ */
+function _getListPriceForPlanChange(planCode, currency, priceVersion) {
+  const isAnnual = planCode.endsWith('-annual')
+  const pricingKey = isAnnual ? planCode.replace(/-annual$/, '') : planCode
+  const pricing = getLocalizedPlanPricing(priceVersion)
+  return pricing[currency]?.[pricingKey]?.[isAnnual ? 'annual' : 'monthly']
 }
 
 function _isPlanEqualOrBetter(planA, planB) {
@@ -595,29 +598,51 @@ function buildGroupSubscriptionForView(groupSubscription) {
   }
 }
 
-function buildPlansListForSubscriptionDash(currentPlan, isInTrial) {
-  const allPlansData = buildPlansList(currentPlan, isInTrial)
-  const plans = []
-  // only list individual and visible plans for "change plans" UI
-  if (allPlansData.studentAccounts) {
-    plans.push(
-      ...allPlansData.studentAccounts.filter(plan => !plan.hideFromUsers)
-    )
-  }
-  if (allPlansData.individualMonthlyPlans) {
-    plans.push(
-      ...allPlansData.individualMonthlyPlans.filter(plan => !plan.hideFromUsers)
-    )
-  }
-  if (allPlansData.individualAnnualPlans) {
-    plans.push(
-      ...allPlansData.individualAnnualPlans.filter(plan => !plan.hideFromUsers)
-    )
-  }
+/**
+ * @param {any} currentPlan
+ * @param {boolean} isInTrial
+ * @param {object} options
+ * @param {string} [options.currency] - the subscription's currency
+ * @param {import('../../../../types/subscription/plan').StripeLookupKeyVersion} [options.priceVersion]
+ * @param {string} [options.subscriptionPlanCode] - the plan code of the user's
+ * current subscription
+ * @param {number} [options.subscriptionPlanPrice] - the plan price the user's
+ * subscription is actually charged at, which may differ from the price at
+ * `priceVersion` (e.g. a subscription predating the version's split test)
+ */
+function buildPlansListForSubscriptionDash(
+  currentPlan,
+  isInTrial,
+  { currency, priceVersion, subscriptionPlanCode, subscriptionPlanPrice }
+) {
+  const { allPlans, planCodesChangingAtTermEnd } = buildPlansList(
+    currentPlan,
+    isInTrial
+  )
+  const currentPlanCode = subscriptionPlanCode?.split('_')[0]
+  const roundedTwelfth = getRoundedTwelfth(priceVersion)
+  const plans = CHANGE_PLAN_MODAL_PLAN_CODES.map(code => allPlans[code])
+    .filter(Boolean)
+    // shallow copy: these are the shared Settings.plans objects
+    .map(plan => {
+      const listPrice =
+        plan.planCode === currentPlanCode && subscriptionPlanPrice != null
+          ? subscriptionPlanPrice
+          : currency && priceVersion
+            ? _getListPriceForPlanChange(plan.planCode, currency, priceVersion)
+            : undefined
+      const monthlyEquivalentListPrice =
+        plan.annual && listPrice ? roundedTwelfth(listPrice) : undefined
 
+      return {
+        ...plan,
+        listPrice,
+        monthlyEquivalentListPrice,
+      }
+    })
   return {
     plans,
-    planCodesChangingAtTermEnd: allPlansData.planCodesChangingAtTermEnd,
+    planCodesChangingAtTermEnd,
   }
 }
 

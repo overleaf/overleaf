@@ -9,15 +9,18 @@ import SplitTestCache from './SplitTestCache.mjs'
 import { SplitTest } from '../../models/SplitTest.mjs'
 import UserAnalyticsDataCache from '../Analytics/UserAnalyticsDataCache.mjs'
 import Features from '../../infrastructure/Features.mjs'
+import Modules from '../../infrastructure/Modules.mjs'
 import SplitTestUtils from './SplitTestUtils.mjs'
 import Settings from '@overleaf/settings'
 import SessionManager from '../Authentication/SessionManager.mjs'
 import logger from '@overleaf/logger'
 import SplitTestSessionHandler from './SplitTestSessionHandler.mjs'
 import SplitTestUserGetter from './SplitTestUserGetter.mjs'
+import { getRawReqInput } from '../../infrastructure/Validation.mjs'
 
 /**
  * @import { Assignment } from "./types"
+ * @import { SplitTestUser } from "./SplitTestUserGetter"
  */
 
 const DEFAULT_VARIANT = 'default'
@@ -47,16 +50,17 @@ const DEFAULT_ASSIGNMENT = {
  * @param req the request
  * @param res the Express response object
  * @param splitTestName the unique name of the split test
- * @param {Object} options
- * @param {boolean} options.sync - for test purposes only, to force the synchronous update of the user's profile
- * @param {boolean} options.includeReferer For ajax requests and downloads include the split test overrides of the page
+ * @param {Object} [options]
+ * @param {boolean} [options.sync] - for test purposes only, to force the synchronous update of the user's profile
+ * @param {boolean} [options.includeReferer] For ajax requests and downloads include the split test overrides of the page
+ * @param {boolean} [options.ignoreOverrides] Ignore query-string variant overrides (e.g. for backend gating where the user must not be able to force a variant)
  * @returns {Promise<Assignment>}
  */
 async function getAssignment(
   req,
   res,
   splitTestName,
-  { sync = false, includeReferer = false } = {}
+  { sync = false, includeReferer = false, ignoreOverrides = false } = {}
 ) {
   let assignment
 
@@ -66,28 +70,33 @@ async function getAssignment(
     } else {
       await _loadSplitTestInfoInLocals(res.locals, splitTestName, req.session)
 
-      let query = req.query || {}
-      if (includeReferer && req.headers.referer) {
-        // Pick up the query of the top-level page, i.e. what's in the browsers address bar, from ajax requests.
-        // E.g. /project/:id?split-test=foo -> ajax /project/:id/compile should see split-test=foo.
-        // E.g. /project/:id?split-test=foo -> redirect /project/:id/download/zip should see split-test=foo.
-        try {
-          const u = new URL(req.headers.referer, Settings.siteUrl)
-          query = {
-            ...Object.fromEntries(u.searchParams.entries()),
-            ...query,
-          }
-        } catch {}
-      }
+      if (!ignoreOverrides) {
+        // query keys are caller-supplied and dynamic (one per split test
+        // name), so this is read raw rather than by name (case 1: verbatim
+        // forwarding)
+        let query = getRawReqInput(req).query || {}
+        if (includeReferer && req.headers.referer) {
+          // Pick up the query of the top-level page, i.e. what's in the browsers address bar, from ajax requests.
+          // E.g. /project/:id?split-test=foo -> ajax /project/:id/compile should see split-test=foo.
+          // E.g. /project/:id?split-test=foo -> redirect /project/:id/download/zip should see split-test=foo.
+          try {
+            const u = new URL(req.headers.referer, Settings.siteUrl)
+            query = {
+              ...Object.fromEntries(u.searchParams.entries()),
+              ...query,
+            }
+          } catch {}
+        }
 
-      // Check the query string for an override, ignoring an invalid value
-      const queryVariant = query[splitTestName]
-      if (queryVariant) {
-        const variants = await _getVariantNames(splitTestName)
-        if (variants.includes(queryVariant)) {
-          assignment = {
-            variant: queryVariant,
-            metadata: {},
+        // Check the query string for an override, ignoring an invalid value
+        const queryVariant = query[splitTestName]
+        if (queryVariant) {
+          const variants = await _getVariantNames(splitTestName)
+          if (variants.includes(queryVariant)) {
+            assignment = {
+              variant: queryVariant,
+              metadata: {},
+            }
           }
         }
       }
@@ -152,6 +161,33 @@ async function getAssignmentForUser(
 }
 
 /**
+ * Get the assignment of a user to a split test from an already-fetched mongo user.
+ *
+ * The user must include all the relevant fields. Unless you fetch the full user record, add `SplitTestUserGetter.getProjection(splitTestName)` to the projection.
+ *
+ * @param {SplitTestUser} user an already-fetched mongo user
+ * @param splitTestName the unique name of the split test
+ * @param options {Object<sync: boolean>} - for test purposes only, to force the synchronous update of the user's profile
+ * @returns {Promise<Assignment>}
+ */
+async function getAssignmentForMongoUser(
+  user,
+  splitTestName,
+  { sync = false } = {}
+) {
+  const { userId, analyticsId } = _getIdsFromMongoUser(user) // throw outside the try/catch.
+  try {
+    if (!Features.hasFeature('saas')) {
+      return _getNonSaasAssignment(splitTestName)
+    }
+    return _getAssignment(splitTestName, { analyticsId, userId, user, sync })
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to get split test assignment for user')
+    return DEFAULT_ASSIGNMENT
+  }
+}
+
+/**
  * Returns true if user has already been explicitly assigned to a variant.
  * This will be false if the user **would** be assigned when calling getAssignment but hasn't yet.
  *
@@ -169,7 +205,10 @@ async function hasUserBeenAssignedToVariant(
   ignoreVersion = false
 ) {
   try {
-    const { session = {}, query = {} } = req
+    const { session = {} } = req
+    // same dynamic caller-supplied key as getAssignment() above (case 1:
+    // verbatim forwarding)
+    const { query } = getRawReqInput(req)
 
     const splitTest = await _getSplitTest(splitTestName)
     const currentVersion = SplitTestUtils.getCurrentVersion(splitTest)
@@ -259,13 +298,33 @@ async function getActiveAssignmentsForUser(
     return {}
   }
 
+  return getActiveAssignmentsForMongoUser(user, removeArchived, ignoreVersion)
+}
+
+/**
+ * Get a mapping of the active split test assignments from an already-fetched mongo user, avoiding a re-fetch. This should be the full user record.
+ * @param {SplitTestUser} user
+ * @param {boolean} removeArchived
+ * @param {boolean} ignoreVersion
+ */
+async function getActiveAssignmentsForMongoUser(
+  user,
+  removeArchived = false,
+  ignoreVersion = false
+) {
+  if (!Features.hasFeature('saas')) {
+    return {}
+  }
+
+  const { analyticsId } = _getIdsFromMongoUser(user) // throw early.
+
   const splitTests = (await SplitTestCache.get('')).values()
   const assignments = {}
   for (const splitTest of splitTests) {
     if (!splitTest.versions[splitTest.versions.length - 1].active) continue
     if (removeArchived && splitTest.archived) continue
     const { activeForUser, selectedVariantName, phase, versionNumber } =
-      await _getAssignmentMetadata(user.analyticsId, user, splitTest)
+      await _getAssignmentMetadata(analyticsId, user, splitTest)
     if (activeForUser) {
       const assignment = {
         variantName: selectedVariantName,
@@ -372,6 +431,20 @@ async function featureFlagEnabledForUser(userId, splitTestName) {
 }
 
 /**
+ * Checks if a feature flag is enabled from an already-fetched mongo user
+ *
+ * See getAssignmentForMongoUser for details on the user.
+ *
+ * @param {SplitTestUser} user an already-fetched mongo user
+ * @param {string} splitTestName - The unique name of the feature flag
+ * @returns {Promise<boolean>} True if the user's assigned variant is 'enabled', false otherwise
+ */
+async function featureFlagEnabledForMongoUser(user, splitTestName) {
+  const { variant } = await getAssignmentForMongoUser(user, splitTestName)
+  return variant === 'enabled'
+}
+
+/**
  * Returns an array of valid variant names for the given split test, including default
  *
  * @param splitTestName
@@ -386,6 +459,28 @@ async function _getVariantNames(splitTestName) {
   } else {
     return [DEFAULT_VARIANT]
   }
+}
+
+/**
+ * Extract the ids needed for a split test assignment from an already-fetched
+ * mongo user, throwing if a required field is missing from the projection.
+ *
+ * Only the ids are validated: the program/`splitTests` fields are read with
+ * optional chaining and a missing value is a legitimate "not enrolled" state.
+ *
+ * @param {SplitTestUser} user
+ * @return {{userId: string, analyticsId: string}}
+ */
+function _getIdsFromMongoUser(user) {
+  const userId = user?._id?.toString()
+  if (!userId) {
+    throw new Error('bug: include db.users._id in projection')
+  }
+  const analyticsId = user?.analyticsId
+  if (!analyticsId) {
+    throw new Error('bug: include db.users.analyticsId in projection')
+  }
+  return { userId, analyticsId }
 }
 
 async function _getAssignment(
@@ -749,7 +844,7 @@ async function _recordAssignment({
  * @param {string} splitTestName - The name of the split test
  * @param {string} variantName - The name of the variant
  * @param {string} phase - The phase of the split test
- * @param {Object} user - The user object
+ * @param {SplitTestUser} user - The user object
  * @returns {Promise<boolean>} Whether the counter should be incremented
  */
 async function _shouldIncrementVariantCounter(
@@ -829,13 +924,21 @@ async function _loadSplitTestInfoInLocals(locals, splitTestName, session) {
       badgeInfo: splitTest.badgeInfo?.[phase],
     }
 
-    if (phase === 'labs') {
+    if (
+      phase === 'labs' &&
+      (await _userMeetsLabsRequirements(splitTest, session))
+    ) {
       const variant = currentVersion.variants?.[0]
       info.labsDetails = {
         title: splitTest.labsTitle || '',
         description: splitTest.labsDescription || '',
         icon: splitTest.labsIcon || '',
         surveyLink: splitTest.badgeInfo?.labs?.url || '',
+        successNotification: {
+          content: splitTest.labsSuccessNotification?.content || '',
+          buttonLabel: splitTest.labsSuccessNotification?.buttonLabel || '',
+          buttonUrl: splitTest.labsSuccessNotification?.buttonUrl || '',
+        },
         isFull: SplitTestUtils.isExperimentFull(variant),
         versionCreatedAt:
           currentVersion.createdAt instanceof Date
@@ -857,6 +960,38 @@ async function _loadSplitTestInfoInLocals(locals, splitTestName, session) {
     LocalsHelper.setSplitTestInfo(locals, splitTestName, {
       missing: true,
     })
+  }
+}
+
+/**
+ * Whether the user meets the requirements a labs experiment declares, e.g.
+ * having premium compiles available.
+ *
+ * The check lives in the labs module, which owns both the list of requirements
+ * and the user lookup they need, so this is a no-op when that module is not
+ * loaded. Experiments the user does not qualify for are left out of the labs
+ * details, and so never reach the frontend.
+ *
+ * @param {object} splitTest a labs-phase split test
+ * @param {object} session the request session
+ * @returns {Promise<boolean>}
+ */
+async function _userMeetsLabsRequirements(splitTest, session) {
+  try {
+    const results = await Modules.promises.hooks.fire(
+      'userMeetsLabsExperimentRequirements',
+      session,
+      splitTest
+    )
+    return results.every(result => result !== false)
+  } catch (error) {
+    // leave the experiment out rather than advertise one the user may not be
+    // able to opt into. The opt-in endpoint enforces the same requirements.
+    logger.warn(
+      { err: error, splitTestName: splitTest.name },
+      'failed to check labs experiment requirements'
+    )
+    return false
   }
 }
 
@@ -1037,20 +1172,28 @@ export default {
   getPercentile,
   getAssignment: callbackify(getAssignment),
   getAssignmentForUser: callbackify(getAssignmentForUser),
+  getAssignmentForMongoUser: callbackify(getAssignmentForMongoUser),
   featureFlagEnabled: callbackify(featureFlagEnabled),
   featureFlagEnabledForUser: callbackify(featureFlagEnabledForUser),
+  featureFlagEnabledForMongoUser: callbackify(featureFlagEnabledForMongoUser),
   getOneTimeAssignment: callbackify(getOneTimeAssignment),
   getActiveAssignmentsForUser: callbackify(getActiveAssignmentsForUser),
+  getActiveAssignmentsForMongoUser: callbackify(
+    getActiveAssignmentsForMongoUser
+  ),
   hasUserBeenAssignedToVariant: callbackify(hasUserBeenAssignedToVariant),
   setOverrideInSession,
   clearOverridesInSession,
   promises: {
     getAssignment,
     getAssignmentForUser,
+    getAssignmentForMongoUser,
     featureFlagEnabled,
     featureFlagEnabledForUser,
+    featureFlagEnabledForMongoUser,
     getOneTimeAssignment,
     getActiveAssignmentsForUser,
+    getActiveAssignmentsForMongoUser,
     hasUserBeenAssignedToVariant,
     decrementLabsVariantCounter,
     incrementLabsVariantCounterIfBelowLimit,

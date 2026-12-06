@@ -10,15 +10,18 @@ import {
   OLModalHeader,
   OLModalTitle,
 } from '@/shared/components/ol/ol-modal'
-import OLNotification from '@/shared/components/ol/ol-notification'
+import Notification from '@/shared/components/notification'
 import OLButton from '@/shared/components/ol/ol-button'
 import OLSpinner from '@/shared/components/ol/ol-spinner'
 import MaterialIcon from '@/shared/components/material-icon'
+import CopySharingLinkButton from '@/features/share-project-modal/components/copy-sharing-link-button'
 import ErrorMessage from '@/features/share-project-modal/components/error-message'
 import GiveFeedbackLink from '@/features/share-project-modal/components/give-feedback-link'
 import classNames from 'classnames'
 import { useFeatureFlag } from '@/shared/context/split-test-context'
 import { useShareProjectContext } from '@/features/share-project-modal/components/share-project-modal'
+import { ErrorBoundaryFallback } from '@/shared/components/error-boundary-fallback'
+import withErrorBoundary from '@/infrastructure/error-boundary'
 
 const ReadOnlyTokenLink = lazy(() =>
   import('./link-sharing').then(({ ReadOnlyTokenLink }) => ({
@@ -29,8 +32,14 @@ const ReadOnlyTokenLink = lazy(() =>
 
 const ShareModalBody = lazy(() => import('./share-modal-body'))
 
+export type ShareModalScreen =
+  | 'project-access'
+  | 'invited-people'
+  | 'access-requests'
+
 type ShareProjectModalContentProps = {
   cancel: () => void
+  onShow: () => void
   show: boolean
   animation: boolean
   inFlight: boolean
@@ -40,26 +49,53 @@ type ShareProjectModalContentProps = {
 
 export default function ShareProjectModalContent({
   show,
+  onShow,
   cancel,
   animation,
   inFlight,
   error,
   projectName,
 }: ShareProjectModalContentProps) {
+  return (
+    <OLModal show={show} onShow={onShow} onHide={cancel} animation={animation}>
+      <ShareProjectModalContentInnerWithErrorBoundary
+        inFlight={inFlight}
+        error={error}
+        projectName={projectName}
+        cancel={cancel}
+      />
+    </OLModal>
+  )
+}
+
+function ShareProjectModalContentInner({
+  inFlight,
+  error,
+  projectName,
+  cancel,
+}: Pick<
+  ShareProjectModalContentProps,
+  'inFlight' | 'error' | 'projectName' | 'cancel'
+>) {
   const { t } = useTranslation()
   const isSharingUpdatesEnabled = useFeatureFlag('sharing-updates')
-  const [isInvitedPeopleScreen, setIsInvitedPeopleScreen] = useState(false)
-  const { successActionMessage } = useShareProjectContext()
+  // The copy-sharing-link button only applies to the new reusable links; legacy
+  // token links are copied from their own inputs, so hide it when the new-link
+  // feature is off.
+  const isNewLinkEnabled = useFeatureFlag('sharing-updates-new-link')
+  const { successActionMessage, projectAccess } = useShareProjectContext()
+  const [screen, setScreen] = useState<ShareModalScreen>('project-access')
   const { isRestrictedTokenMember, isProjectOwner } = useEditorContext()
+  const isSubScreen = screen !== 'project-access'
 
   return (
-    <OLModal show={show} onHide={cancel} animation={animation}>
+    <>
       <OLModalHeader>
         <div className="d-flex flex-grow-1 justify-content-between">
-          {isSharingUpdatesEnabled && isInvitedPeopleScreen ? (
+          {isSharingUpdatesEnabled && isSubScreen ? (
             <OLButton
               variant="ghost"
-              onClick={() => setIsInvitedPeopleScreen(false)}
+              onClick={() => setScreen('project-access')}
               leadingIcon="arrow_back_ios_new"
             >
               {t('back')}
@@ -74,7 +110,6 @@ export default function ShareProjectModalContent({
           {isSharingUpdatesEnabled && isProjectOwner && <GiveFeedbackLink />}
         </div>
       </OLModalHeader>
-
       <OLModalBody
         className={classNames('modal-body-share modal-link-share', {
           'modal-redesign': isSharingUpdatesEnabled,
@@ -90,30 +125,39 @@ export default function ShareProjectModalContent({
               <ReadOnlyTokenLink />
             ) : (
               <ShareModalBody
-                isInvitedPeopleScreen={isInvitedPeopleScreen}
-                setIsInvitedPeopleScreen={setIsInvitedPeopleScreen}
+                screen={screen}
+                setScreen={setScreen}
                 error={error}
               />
             )}
           </Suspense>
           {!isSharingUpdatesEnabled && error && (
-            <OLNotification
-              type="error"
-              content={<ErrorMessage error={error} />}
-              className="mb-0 mt-3"
-            />
+            <div className="notification-list">
+              <Notification
+                type="error"
+                content={<ErrorMessage error={error} />}
+                className="mb-0 mt-3"
+              />
+            </div>
           )}
         </div>
       </OLModalBody>
-
       <OLModalFooter>
         <div className="d-flex flex-grow-1 flex-wrap gap-2">
           {isSharingUpdatesEnabled ? (
             <>
+              {isNewLinkEnabled &&
+                !isSubScreen &&
+                projectAccess &&
+                (projectAccess === 'onlyInvitedPeople' ||
+                  projectAccess.startsWith('anyoneInXyzWithTheLink') ||
+                  projectAccess === 'anyoneWithTheLink') && (
+                  <CopySharingLinkButton />
+                )}
               {successActionMessage && (
                 <div className="ms-auto px-3 align-self-center">
                   <div
-                    className="d-flex gap-3 align-items-center"
+                    className="d-flex gap-2 align-items-center"
                     role="status"
                     aria-live="polite"
                   >
@@ -142,6 +186,25 @@ export default function ShareProjectModalContent({
           {t('close')}
         </ClickableElementEnhancer>
       </OLModalFooter>
-    </OLModal>
+    </>
   )
 }
+
+const ShareProjectModalContentInnerFallback = () => {
+  const { t } = useTranslation()
+  return (
+    <>
+      <OLModalHeader>
+        <OLModalTitle>{t('generic_something_went_wrong')}</OLModalTitle>
+      </OLModalHeader>
+      <OLModalBody>
+        <ErrorBoundaryFallback />
+      </OLModalBody>
+    </>
+  )
+}
+
+const ShareProjectModalContentInnerWithErrorBoundary = withErrorBoundary(
+  ShareProjectModalContentInner,
+  () => <ShareProjectModalContentInnerFallback />
+)
