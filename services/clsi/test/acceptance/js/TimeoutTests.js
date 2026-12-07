@@ -27,7 +27,8 @@ describe('Timed out compile', function () {
   })
 
   it('should return a timeout error', function () {
-    this.body.compile.error.should.equal('container timed out')
+    // 'container timed out' with DockerRunner, 'command timed out' locally
+    this.body.compile.error.should.match(/ timed out$/)
   })
 
   it('should return a timedout status', function () {
