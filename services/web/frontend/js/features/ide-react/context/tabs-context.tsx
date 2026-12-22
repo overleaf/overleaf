@@ -1,4 +1,5 @@
 import { findInTree } from '@/features/file-tree/util/find-in-tree'
+import { fileReplacements } from '@/features/file-tree/util/file-replacement'
 import { useFileTreeData } from '@/shared/context/file-tree-data-context'
 import { useProjectContext } from '@/shared/context/project-context'
 import usePersistedState from '@/shared/hooks/use-persisted-state'
@@ -282,8 +283,20 @@ export const TabsProvider: FC<React.PropsWithChildren> = ({ children }) => {
       return
     }
     setOpenTabs(current => {
-      const pruned = current.filter(tab => findInTree(fileTreeData, tab.id))
-      if (pruned.length === current.length) {
+      // follow files that were replaced while open, so their tab keeps its place
+      const updated = current.map(tab => {
+        const id = fileReplacements.currentId(tab.id)
+        return id === tab.id ? tab : { ...tab, id }
+      })
+      const pruned = updated.filter(
+        (tab, index) =>
+          findInTree(fileTreeData, tab.id) &&
+          updated.findIndex(other => other.id === tab.id) === index
+      )
+      if (
+        pruned.length === current.length &&
+        pruned.every((tab, index) => tab === current[index])
+      ) {
         return current
       }
       return pruned

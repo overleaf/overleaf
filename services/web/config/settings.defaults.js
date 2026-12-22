@@ -989,7 +989,18 @@ module.exports = {
     //
     // Restart webpack after making changes.
     //
-    createFileModes: [],
+    createFileModes: [
+      Path.resolve(
+        __dirname,
+        '../modules/drawio/frontend/js/components/create-drawio-file.tsx'
+      ),
+    ],
+    fileViewEditors: [
+      Path.resolve(
+        __dirname,
+        '../modules/drawio/frontend/js/components/drawio-file-view.tsx'
+      ),
+    ],
     devToolbar: [],
     dsNavLibraryLink: [],
     trashPageTabs: [],
@@ -1086,6 +1097,7 @@ module.exports = {
     'launchpad',
     'server-ce-scripts',
     'user-activate',
+    'drawio',
   ],
   viewIncludes: {},
 
@@ -1114,6 +1126,12 @@ module.exports = {
   },
 
   enablePandocConversions: process.env.ENABLE_PANDOC_CONVERSIONS === 'true',
+
+  // see modules/drawio/README.md
+  drawio: {
+    url: process.env.OVERLEAF_DRAWIO_URL,
+    exportUrl: process.env.OVERLEAF_DRAWIO_EXPORT_URL,
+  },
 }
 
 module.exports.mergeWith = function (overrides) {

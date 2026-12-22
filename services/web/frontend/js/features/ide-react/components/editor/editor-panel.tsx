@@ -5,6 +5,7 @@ import FileView from '@/features/file-view/components/file-view'
 import { fileViewFile } from '@/features/ide-react/util/file-view'
 import MultipleSelectionPane from '@/features/ide-react/components/editor/multiple-selection-pane'
 import { TabsContainer } from '@/features/source-editor/components/tabs/tabs-container'
+import { fileReplacements } from '@/features/file-tree/util/file-replacement'
 import { useAreTabsEnabled } from '../../hooks/use-are-tabs-enabled'
 
 export default function EditorPanel() {
@@ -18,7 +19,7 @@ export default function EditorPanel() {
       {selectedEntityCount === 1 && openEntity?.type === 'fileRef' && (
         <FileView
           file={fileViewFile(openEntity.entity)}
-          key={openEntity.entity._id}
+          key={fileReplacements.stableId(openEntity.entity._id)}
         />
       )}
       {selectedEntityCount > 1 && (
