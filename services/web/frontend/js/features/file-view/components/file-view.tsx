@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, type ElementType } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import FileViewHeader from './file-view-header'
@@ -8,10 +8,31 @@ import FileViewText from './file-view-text'
 import LoadingSpinner from '@/shared/components/loading-spinner'
 import getMeta from '@/utils/meta'
 import { BinaryFile } from '../types/binary-file'
+import importOverleafModules from '../../../../macros/import-overleaf-module.macro'
+
+// Modules can take over the view of the files that they know how to open
+const fileViewEditors = importOverleafModules('fileViewEditors') as {
+  import: {
+    canOpenFile: (file: BinaryFile) => boolean
+    default: ElementType<{ file: BinaryFile }>
+  }
+  path: string
+}[]
 
 const imageExtensions = ['png', 'jpg', 'jpeg', 'gif']
 
 export default function FileView({ file }: { file: BinaryFile }) {
+  const editor = fileViewEditors.find(module => module.import.canOpenFile(file))
+
+  if (editor) {
+    const { default: FileViewEditor } = editor.import
+    return <FileViewEditor file={file} />
+  }
+
+  return <FilePreview file={file} />
+}
+
+function FilePreview({ file }: { file: BinaryFile }) {
   const [contentLoading, setContentLoading] = useState(true)
   const [hasError, setHasError] = useState(false)
 

@@ -38,6 +38,10 @@ services:
       # Enables Thumbnail generation using ImageMagick
       ENABLE_CONVERSIONS: "true"
 
+      # Edit .drawio files in the project page, see services/web/modules/drawio/README.md
+      # OVERLEAF_DRAWIO_URL: "https://drawio.example.com"
+      # OVERLEAF_DRAWIO_EXPORT_URL: "http://drawio-export:8000/export"
+
       # Disables email confirmation requirement
       EMAIL_CONFIRMATION_DISABLED: "true"
 
