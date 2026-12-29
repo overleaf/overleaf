@@ -237,6 +237,60 @@ describe('ProjectZipStreamManager', function () {
           .should.equal(true)
       })
     })
+
+    describe('with projects that share a name', function () {
+      beforeEach(async function (ctx) {
+        await new Promise(resolve => {
+          ctx.project_names = {
+            'project-1': 'Paper',
+            'project-2': 'Paper',
+            'project-3': 'paper',
+            'project-4': 'Paper (1)',
+            'project-5': 'Thesis: draft',
+            'project-6': 'Paper: draft',
+          }
+
+          ctx.ProjectZipStreamManager.createZipStreamForProject = (
+            projectId,
+            zipFromHistory,
+            historyId,
+            callback
+          ) => {
+            const stream = new EventEmitter()
+            callback(null, stream)
+            setTimeout(() => stream.emit('end'))
+          }
+
+          ctx.ProjectGetter.getProject = (projectId, fields, callback) => {
+            callback(null, {
+              name: ctx.project_names[projectId],
+              overleaf: { history: { id: 123 } },
+            })
+          }
+
+          ctx.ProjectZipStreamManager.createZipStreamForMultipleProjects(
+            Object.keys(ctx.project_names),
+            false,
+            ctx.callback
+          )
+
+          ctx.archive.finalize = () => resolve()
+        })
+      })
+
+      it('should give every entry its own name', function (ctx) {
+        ctx.archive.append.args
+          .map(([, { name }]) => name)
+          .should.deep.equal([
+            'Paper.zip',
+            'Paper (1).zip',
+            'paper (2).zip',
+            'Paper (1) (1).zip',
+            'Thesis_ draft.zip',
+            'Paper_ draft.zip',
+          ])
+      })
+    })
   })
 
   describe('createZipStreamForProject', function () {

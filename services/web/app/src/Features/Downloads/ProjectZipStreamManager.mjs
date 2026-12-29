@@ -19,6 +19,10 @@ export default ProjectZipStreamManager = {
     )
     callback(null, archive)
 
+    // Project names are not unique, and two entries with one name overwrite
+    // each other on extraction
+    const usedNames = new Set()
+
     const jobs = projectIds.map(projectId => cb => {
       ProjectGetter.getProject(
         projectId,
@@ -46,7 +50,14 @@ export default ProjectZipStreamManager = {
               if (error) {
                 return cb(error)
               }
-              archive.append(stream, { name: `${project.name}.zip` })
+              // archiver drops a leading "word:" and turns "\" into "/"
+              const baseName = project.name.replace(/[\\:]/g, '_')
+              let fileName = `${baseName}.zip`
+              for (let i = 1; usedNames.has(fileName.toLowerCase()); i++) {
+                fileName = `${baseName} (${i}).zip`
+              }
+              usedNames.add(fileName.toLowerCase())
+              archive.append(stream, { name: fileName })
               stream.on('end', () => {
                 logger.debug(
                   { projectId, name: project.name },
