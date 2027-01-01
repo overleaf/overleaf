@@ -113,7 +113,8 @@ ENV ADMIN_PRIVILEGE_AVAILABLE="true"
 
 ENV OVERLEAF_APP_NAME="Overleaf Community Edition"
 
-ENV OPTIMISE_PDF="true"
+# Community Edition linearizes PDFs in the local output cache.
+ENV OPTIMISE_PDF="false"
 
 ENV REQ_VALIDATION_MODE=enforce-log
 
