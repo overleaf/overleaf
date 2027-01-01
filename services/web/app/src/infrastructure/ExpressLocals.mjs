@@ -104,9 +104,15 @@ export default async function (webRouter, privateApiRouter, publicApiRouter) {
 
   function addSetContentDisposition(req, res, next) {
     res.setContentDisposition = function (type, { filename }) {
+      // An ASCII fallback makes content-disposition emit a UTF-8 filename*
+      // even when the original name can be represented in Latin-1.
+      const fallback = Path.basename(filename)
+        .normalize('NFD')
+        .replace(/\p{M}/gu, '')
+        .replace(/[^\x20-\x7E]/gu, '_')
       res.setHeader(
         'Content-Disposition',
-        contentDisposition(filename, { type })
+        contentDisposition(filename, { type, fallback })
       )
     }
     next()
